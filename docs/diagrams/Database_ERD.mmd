@@ -1,0 +1,162 @@
+erDiagram
+    Users {
+        INTEGER UserID PK
+        TEXT Username
+        TEXT Email
+        TEXT CreatedAt
+        INTEGER IsDeleted
+    }
+
+    MediaTypes {
+        INTEGER MediaTypeID PK
+        INTEGER UserID FK
+        INTEGER BaseMediaTypeID FK
+        INTEGER SourceMediaTypeID FK
+        INTEGER SourceUserID
+        TEXT SourceUserName
+        TEXT SourceMediaTypeName
+        TEXT Name
+        TEXT Description
+        INTEGER IsPublic
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        INTEGER IsDeleted
+    }
+
+    Media {
+        INTEGER MediaID PK
+        INTEGER MediaTypeID FK
+        TEXT Title
+        TEXT Description
+        TEXT ReleaseDate
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        INTEGER IsDeleted
+    }
+
+    Creators {
+        INTEGER CreatorID PK
+        TEXT Name
+        TEXT Description
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        INTEGER IsDeleted
+    }
+
+    MediaCreators {
+        INTEGER MediaID PK, FK
+        INTEGER CreatorID PK, FK
+        TEXT Role PK
+        INTEGER CreditOrder
+    }
+
+    Genres {
+        INTEGER GenreID PK
+        TEXT Name
+        TEXT Description
+        INTEGER IsDeleted
+    }
+
+    MediaGenres {
+        INTEGER MediaID PK, FK
+        INTEGER GenreID PK, FK
+    }
+
+    UserMedia {
+        INTEGER UserID PK, FK
+        INTEGER MediaID PK, FK
+        INTEGER MediaTypeID FK
+        TEXT Status
+        REAL Rating
+        TEXT Notes
+        INTEGER IsFavorite
+        INTEGER IsWishlisted
+        TEXT DateAdded
+        TEXT DateStarted
+        TEXT DateFinished
+        INTEGER IsDeleted
+    }
+
+    Collections {
+        INTEGER CollectionID PK
+        INTEGER UserID FK
+        TEXT Name
+        TEXT Description
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        INTEGER IsDeleted
+    }
+
+    CollectionMedia {
+        INTEGER CollectionID PK, FK
+        INTEGER MediaID PK, FK
+        INTEGER DisplayOrder
+    }
+
+    RelationshipTypes {
+        INTEGER RelationshipTypeID PK
+        TEXT Name
+        TEXT Description
+        INTEGER IsDeleted
+    }
+
+    MediaRelationships {
+        INTEGER MediaRelationshipID PK
+        INTEGER MediaID FK
+        INTEGER RelatedMediaID FK
+        INTEGER RelationshipTypeID FK
+    }
+
+    MediaTypeAttributes {
+        INTEGER AttributeID PK
+        INTEGER MediaTypeID FK
+        INTEGER BaseAttributeID
+        TEXT BaseAttributeName
+        INTEGER SourceAttributeID
+        INTEGER OriginalAttributeID
+        TEXT OriginalAttributeName
+        INTEGER SourceUserID
+        TEXT SourceUserName
+        TEXT Name
+        TEXT Description
+        TEXT DataType
+        INTEGER IsRequired
+        INTEGER DisplayOrder
+        INTEGER IsDeleted
+    }
+
+    UserMediaAttributeValues {
+        INTEGER UserID PK, FK
+        INTEGER MediaID PK, FK
+        INTEGER AttributeID PK, FK
+        TEXT Value
+    }
+
+    Users o|--o{ MediaTypes : owns
+    MediaTypes o|--o{ MediaTypes : "base type"
+    MediaTypes o|--o{ MediaTypes : "source type"
+
+    MediaTypes ||--o{ Media : classifies
+
+    Media ||--o{ MediaCreators : has
+    Creators ||--o{ MediaCreators : contributes_to
+
+    Media ||--o{ MediaGenres : has
+    Genres ||--o{ MediaGenres : classifies
+
+    Users ||--o{ UserMedia : tracks
+    Media ||--o{ UserMedia : tracked_as
+    MediaTypes ||--o{ UserMedia : "user selected type"
+
+    Users ||--o{ Collections : owns
+    Collections ||--o{ CollectionMedia : contains
+    Media ||--o{ CollectionMedia : included_in
+
+    Media ||--o{ MediaRelationships : source
+    Media ||--o{ MediaRelationships : related
+    RelationshipTypes ||--o{ MediaRelationships : classifies
+
+    MediaTypes ||--o{ MediaTypeAttributes : defines
+
+    UserMedia ||--o{ UserMediaAttributeValues : has
+    MediaTypeAttributes ||--o{ UserMediaAttributeValues : defines

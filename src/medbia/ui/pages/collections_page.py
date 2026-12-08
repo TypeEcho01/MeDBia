@@ -1,0 +1,821 @@
+# ui/pages/collections_page.py
+
+from sqlalchemy import Engine
+
+from PySide6.QtCore import Qt, QPoint
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QHBoxLayout,
+    QInputDialog,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMessageBox,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QHeaderView,
+    QVBoxLayout,
+    QMenu
+)
+
+from medbia.services.collection_service import (
+    CollectionMediaRecord,
+    CollectionRecord,
+    add_collection,
+    add_media_to_collection,
+    delete_collection,
+    get_collection_media,
+    get_collections,
+    remove_media_from_collection,
+    update_collection,
+)
+
+from medbia.services.media_service import (
+    MediaRecord,
+    get_user_media,
+    get_user_media_notes,
+    update_user_media_notes,
+)
+
+from medbia.ui.dialogs.media_notes_dialog import MediaNotesDialog
+from medbia.ui.pages.base_page import BasePage
+
+
+# ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+class CollectionsPage(BasePage):
+
+    def __init__(self, engine: Engine, user_id: int) -> None:
+        super().__init__()
+
+        self.engine: Engine = engine
+        self.user_id: int = user_id
+
+        # --------------------------------
+
+        header_layout: QHBoxLayout = QHBoxLayout()
+
+        title: QLabel = QLabel("Collections")
+        title.setStyleSheet("font-size: 24px; font-weight: bold;")
+
+        self.add_button: QPushButton = QPushButton("Add Collection")
+        self.add_button.clicked.connect(self.open_add_collection_dialog)
+
+        self.edit_button: QPushButton = QPushButton("Edit Collection")
+        self.edit_button.setEnabled(False)
+        self.edit_button.clicked.connect(self.open_edit_collection_dialog)
+
+        self.delete_button: QPushButton = QPushButton("Delete Collection")
+        self.delete_button.setEnabled(False)
+        self.delete_button.clicked.connect(self.delete_selected_collection)
+
+        header_layout.addWidget(title)
+
+        header_layout.addStretch()
+
+        header_layout.addWidget(self.delete_button)
+        header_layout.addWidget(self.edit_button)
+        header_layout.addWidget(self.add_button)
+
+        self.layout.addLayout(header_layout)
+
+        # --------------------------------
+
+        collections_label: QLabel = QLabel("My Collections")
+        collections_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+
+        self.layout.addWidget(collections_label)
+
+        self.collection_table: QTableWidget = QTableWidget()
+
+        self.collection_table.setColumnCount(2)
+        self.collection_table.setHorizontalHeaderLabels([
+            "Name",
+            "Description",
+        ])
+
+        self.collection_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.collection_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+
+        self.collection_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+
+        self.collection_table.itemSelectionChanged.connect(
+            self.update_selection_buttons
+        )
+
+        self.collection_table.itemSelectionChanged.connect(
+            self.load_selected_collection_media
+        )
+
+        self.collection_table.verticalHeader().setVisible(False)
+
+        collection_header: QHeaderView = self.collection_table.horizontalHeader()
+
+        collection_header.setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.ResizeToContents,
+        )
+
+        collection_header.setSectionResizeMode(
+            1,
+            QHeaderView.ResizeMode.Stretch,
+        )
+
+        self.collection_table.verticalHeader().setDefaultSectionSize(36)
+
+        self.layout.addWidget(self.collection_table)
+
+        # --------------------------------
+
+        media_header_layout: QHBoxLayout = QHBoxLayout()
+
+        media_label: QLabel = QLabel("Collection Media")
+        media_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+
+        self.add_media_button: QPushButton = QPushButton("Add Media")
+        self.add_media_button.setEnabled(False)
+        self.add_media_button.clicked.connect(self.open_add_media_dialog)
+
+        self.remove_media_button: QPushButton = QPushButton("Remove Media")
+        self.remove_media_button.setEnabled(False)
+        self.remove_media_button.clicked.connect(self.remove_selected_media)
+
+        media_header_layout.addWidget(media_label)
+        media_header_layout.addStretch()
+        media_header_layout.addWidget(self.remove_media_button)
+        media_header_layout.addWidget(self.add_media_button)
+
+        self.layout.addLayout(media_header_layout)
+
+        # --------------------------------
+
+        self.media_table: QTableWidget = QTableWidget()
+
+        self.media_table.setColumnCount(6)
+        self.media_table.setHorizontalHeaderLabels([
+            "Title",
+            "Type",
+            "Creators",
+            "Year",
+            "Status",
+            "Rating",
+        ])
+
+        self.media_table.setEditTriggers(
+            QTableWidget.EditTrigger.NoEditTriggers
+        )
+
+        self.media_table.setSelectionBehavior(
+            QTableWidget.SelectionBehavior.SelectRows
+        )
+
+        self.media_table.setSelectionMode(
+            QTableWidget.SelectionMode.SingleSelection
+        )
+
+        self.media_table.itemSelectionChanged.connect(
+            self.update_media_selection_buttons
+        )
+
+        self.media_table.cellDoubleClicked.connect(
+            self.open_media_notes_dialog
+        )
+
+        self.media_table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.media_table.customContextMenuRequested.connect(
+            self.open_media_context_menu
+        )
+
+        self.media_table.verticalHeader().setVisible(False)
+
+        media_header: QHeaderView = self.media_table.horizontalHeader()
+
+        media_header.setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.Stretch,
+        )
+
+        for column_index, width in [
+            (1, 120),
+            (2, 180),
+            (3, 80),
+            (4, 130),
+            (5, 90),
+        ]:
+            media_header.setSectionResizeMode(
+                column_index,
+                QHeaderView.ResizeMode.Fixed,
+            )
+
+            self.media_table.setColumnWidth(column_index, width)
+
+        self.media_table.verticalHeader().setDefaultSectionSize(36)
+
+        self.layout.addWidget(self.media_table)
+
+        # --------------------------------
+
+        self.collections: list[CollectionRecord] = []
+        self.collection_media: list[CollectionMediaRecord] = []
+
+        self.load_collections()
+
+    # --------------------------------
+
+    def load_collections(self) -> None:
+        self.collections = get_collections(
+            self.engine,
+            self.user_id,
+        )
+
+        self.display_collections(self.collections)
+
+    # --------------------------------
+
+    def display_collections(
+        self,
+        collections: list[CollectionRecord],
+    ) -> None:
+        self.collection_table.setRowCount(len(collections))
+
+        self.collection_table.clearSelection()
+
+        for row_index, collection in enumerate(collections):
+            values: list[str] = [
+                collection["name"],
+                collection["description"],
+            ]
+
+            for column_index, value in enumerate(values):
+                item: QTableWidgetItem = QTableWidgetItem(value)
+
+                self.collection_table.setItem(
+                    row_index,
+                    column_index,
+                    item,
+                )
+
+                if (column_index == 0):
+                    item.setData(
+                        Qt.ItemDataRole.UserRole,
+                        collection["collection_id"],
+                    )
+
+        self.collection_media = []
+        self.display_collection_media([])
+
+        self.update_selection_buttons()
+
+    # --------------------------------
+
+    def load_selected_collection_media(self) -> None:
+        selected_row: int = self.collection_table.currentRow()
+
+        if (selected_row < 0):
+            self.collection_media = []
+            self.display_collection_media([])
+            self.update_selection_buttons()
+            return
+
+        name_item: QTableWidgetItem | None = self.collection_table.item(
+            selected_row,
+            0,
+        )
+
+        if (name_item is None):
+            return
+
+        collection_id: int = name_item.data(Qt.ItemDataRole.UserRole)
+
+        self.collection_media = get_collection_media(
+            self.engine,
+            self.user_id,
+            collection_id,
+        )
+
+        self.display_collection_media(self.collection_media)
+        self.update_selection_buttons()
+
+    # --------------------------------
+
+    def display_collection_media(
+        self,
+        media: list[CollectionMediaRecord],
+    ) -> None:
+        self.media_table.setRowCount(len(media))
+
+        self.media_table.clearSelection()
+
+        for row_index, record in enumerate(media):
+            rating: str = (
+                f'{record["rating"]:g}/10'
+                if (record["rating"] is not None)
+                else "—"
+            )
+
+            values: list[str] = [
+                record["title"],
+                record["media_type"],
+                record["creators"],
+                record["year"],
+                record["status"],
+                rating,
+            ]
+
+            for column_index, value in enumerate(values):
+                item: QTableWidgetItem = QTableWidgetItem(value)
+
+                self.media_table.setItem(
+                    row_index,
+                    column_index,
+                    item,
+                )
+
+                if (column_index == 0):
+                    item.setData(
+                        Qt.ItemDataRole.UserRole,
+                        record["media_id"],
+                    )
+
+        self.update_media_selection_buttons()
+
+    # --------------------------------
+
+    def update_selection_buttons(self) -> None:
+        has_selection: bool = self.collection_table.currentRow() >= 0
+
+        self.edit_button.setEnabled(has_selection)
+        self.delete_button.setEnabled(has_selection)
+        self.add_media_button.setEnabled(has_selection)
+
+        if (not has_selection):
+            self.remove_media_button.setEnabled(False)
+
+    def update_media_selection_buttons(self) -> None:
+        has_selection: bool = (
+            self.collection_table.currentRow() >= 0
+            and self.media_table.currentRow() >= 0
+        )
+
+        self.remove_media_button.setEnabled(has_selection)
+
+    # --------------------------------
+
+    def open_media_context_menu(self, position: QPoint) -> None:
+        item: QTableWidgetItem | None = self.media_table.itemAt(position)
+
+        if (item is None):
+            return
+
+        self.media_table.selectRow(item.row())
+
+        menu: QMenu = QMenu(self)
+
+        notes_action = menu.addAction("View/Edit Notes")
+        remove_action = menu.addAction("Remove from Collection")
+
+        selected_action = menu.exec(
+            self.media_table.viewport().mapToGlobal(position)
+        )
+
+        if (selected_action == notes_action):
+            self.open_media_notes_dialog(item.row(), item.column())
+
+        elif (selected_action == remove_action):
+            self.remove_selected_media()
+
+    # --------------------------------
+
+    def open_media_notes_dialog(
+        self,
+        row: int,
+        _column: int,
+    ) -> None:
+        title_item: QTableWidgetItem | None = self.media_table.item(row, 0)
+
+        if (title_item is None):
+            return
+
+        media_id: int = title_item.data(Qt.ItemDataRole.UserRole)
+        media_title: str = title_item.text()
+
+        try:
+            notes: str | None = get_user_media_notes(
+                self.engine,
+                self.user_id,
+                media_id,
+            )
+
+            if (notes is None):
+                QMessageBox.warning(
+                    self,
+                    "Media Not Found",
+                    "This media entry could not be found in your library.",
+                )
+
+                self.load_selected_collection_media()
+                return
+
+            dialog: MediaNotesDialog = MediaNotesDialog(
+                media_title,
+                notes,
+            )
+
+            if (dialog.exec() != QDialog.DialogCode.Accepted):
+                return
+
+            update_user_media_notes(
+                self.engine,
+                self.user_id,
+                media_id,
+                dialog.get_notes(),
+            )
+
+            self.load_selected_collection_media()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Update Notes",
+                f"An error occurred while updating the notes:\n\n{error}",
+            )
+
+    # --------------------------------
+
+    def open_add_collection_dialog(self) -> None:
+        name: str
+        accepted: bool
+
+        name, accepted = QInputDialog.getText(
+            self,
+            "Add Collection",
+            "Collection name:",
+        )
+
+        if (not accepted):
+            return
+
+        name = name.strip()
+
+        if (not name):
+            QMessageBox.warning(
+                self,
+                "Invalid Collection",
+                "Collection name cannot be empty.",
+            )
+            return
+
+        description: str
+        accepted: bool
+
+        description, accepted = QInputDialog.getMultiLineText(
+            self,
+            "Add Collection",
+            "Description:",
+        )
+
+        if (not accepted):
+            return
+
+        try:
+            add_collection(
+                self.engine,
+                self.user_id,
+                name,
+                description.strip(),
+            )
+
+            self.load_collections()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Add Collection",
+                f"An error occurred while adding the collection:\n\n{error}",
+            )
+
+    # --------------------------------
+
+    def open_edit_collection_dialog(self) -> None:
+        selected_row: int = self.collection_table.currentRow()
+
+        if (selected_row < 0):
+            return
+
+        name_item: QTableWidgetItem | None = self.collection_table.item(
+            selected_row,
+            0,
+        )
+
+        description_item: QTableWidgetItem | None = self.collection_table.item(
+            selected_row,
+            1,
+        )
+
+        if (name_item is None):
+            return
+
+        collection_id: int = name_item.data(Qt.ItemDataRole.UserRole)
+
+        current_name: str = name_item.text()
+
+        current_description: str = (
+            description_item.text()
+            if (description_item is not None)
+            else ""
+        )
+
+        name: str
+        accepted: bool
+
+        name, accepted = QInputDialog.getText(
+            self,
+            "Edit Collection",
+            "Collection name:",
+            text = current_name,
+        )
+
+        if (not accepted):
+            return
+
+        name = name.strip()
+
+        if (not name):
+            QMessageBox.warning(
+                self,
+                "Invalid Collection",
+                "Collection name cannot be empty.",
+            )
+            return
+
+        description: str
+        accepted: bool
+
+        description, accepted = QInputDialog.getMultiLineText(
+            self,
+            "Edit Collection",
+            "Description:",
+            current_description,
+        )
+
+        if (not accepted):
+            return
+
+        try:
+            update_collection(
+                self.engine,
+                self.user_id,
+                collection_id,
+                name,
+                description.strip(),
+            )
+
+            self.load_collections()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Update Collection",
+                f"An error occurred while updating the collection:\n\n{error}",
+            )
+
+    # --------------------------------
+
+    def delete_selected_collection(self) -> None:
+        selected_row: int = self.collection_table.currentRow()
+
+        if (selected_row < 0):
+            return
+
+        name_item: QTableWidgetItem | None = self.collection_table.item(
+            selected_row,
+            0,
+        )
+
+        if (name_item is None):
+            return
+
+        collection_id: int = name_item.data(Qt.ItemDataRole.UserRole)
+        collection_name: str = name_item.text()
+
+        confirmation: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Delete Collection",
+            f"Are you sure you want to delete \"{collection_name}\"?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if (confirmation != QMessageBox.StandardButton.Yes):
+            return
+
+        try:
+            delete_collection(
+                self.engine,
+                self.user_id,
+                collection_id,
+            )
+
+            self.load_collections()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Delete Collection",
+                f"An error occurred while deleting the collection:\n\n{error}",
+            )
+
+    # --------------------------------
+
+    def open_add_media_dialog(self) -> None:
+        selected_row: int = self.collection_table.currentRow()
+
+        if (selected_row < 0):
+            return
+
+        name_item: QTableWidgetItem | None = self.collection_table.item(
+            selected_row,
+            0,
+        )
+
+        if (name_item is None):
+            return
+
+        collection_id: int = name_item.data(Qt.ItemDataRole.UserRole)
+
+        existing_media_ids: set[int] = {
+            record["media_id"]
+            for record in self.collection_media
+        }
+
+        available_media: list[MediaRecord] = [
+            record
+            for record in get_user_media(self.engine, self.user_id)
+            if (record["media_id"] not in existing_media_ids)
+        ]
+
+        if (not available_media):
+            QMessageBox.information(
+                self,
+                "No Available Media",
+                "All media in your library are already in this collection.",
+            )
+            return
+
+        dialog: QDialog = QDialog(self)
+        dialog.setWindowTitle("Add Media to Collection")
+        dialog.resize(500, 400)
+
+        dialog_layout: QVBoxLayout = QVBoxLayout(dialog)
+
+        media_list: QListWidget = QListWidget()
+
+        for record in available_media:
+            display_text: str = (
+                f'{record["title"]} — {record["media_type"]}'
+            )
+
+            if (record["year"]):
+                display_text += f' ({record["year"]})'
+
+            if (record["creators"]):
+                display_text += f' — {record["creators"]}'
+
+            item: QListWidgetItem = QListWidgetItem(display_text)
+
+            item.setData(
+                Qt.ItemDataRole.UserRole,
+                record["media_id"],
+            )
+
+            item.setCheckState(Qt.CheckState.Unchecked)
+
+            media_list.addItem(item)
+
+        dialog_layout.addWidget(media_list)
+
+        button_box: QDialogButtonBox = QDialogButtonBox()
+
+        button_box.addButton(
+            QDialogButtonBox.StandardButton.Ok
+        )
+
+        button_box.addButton(
+            QDialogButtonBox.StandardButton.Cancel
+        )
+
+        button_box.accepted.connect(dialog.accept)
+        button_box.rejected.connect(dialog.reject)
+
+        dialog_layout.addWidget(button_box)
+
+        if (dialog.exec() != QDialog.DialogCode.Accepted):
+            return
+
+        selected_media_ids: list[int] = []
+
+        for index in range(media_list.count()):
+            item: QListWidgetItem | None = media_list.item(index)
+
+            if (
+                item is not None
+                and item.checkState() == Qt.CheckState.Checked
+            ):
+                media_id: int = item.data(Qt.ItemDataRole.UserRole)
+                selected_media_ids.append(media_id)
+
+        if (not selected_media_ids):
+            return
+
+        try:
+            for media_id in selected_media_ids:
+                add_media_to_collection(
+                    self.engine,
+                    self.user_id,
+                    collection_id,
+                    media_id,
+                )
+
+            self.load_selected_collection_media()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Add Media",
+                f"An error occurred while adding media:\n\n{error}",
+            )
+
+            self.load_selected_collection_media()
+
+    # --------------------------------
+
+    def remove_selected_media(self) -> None:
+        collection_row: int = self.collection_table.currentRow()
+        media_row: int = self.media_table.currentRow()
+
+        if (collection_row < 0 or media_row < 0):
+            return
+
+        collection_item: QTableWidgetItem | None = (
+            self.collection_table.item(collection_row, 0)
+        )
+
+        media_item: QTableWidgetItem | None = (
+            self.media_table.item(media_row, 0)
+        )
+
+        if (collection_item is None or media_item is None):
+            return
+
+        collection_id: int = collection_item.data(
+            Qt.ItemDataRole.UserRole
+        )
+
+        media_id: int = media_item.data(
+            Qt.ItemDataRole.UserRole
+        )
+
+        media_title: str = media_item.text()
+
+        confirmation: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Remove Media",
+            f'Remove "{media_title}" from this collection?',
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if (confirmation != QMessageBox.StandardButton.Yes):
+            return
+
+        try:
+            remove_media_from_collection(
+                self.engine,
+                self.user_id,
+                collection_id,
+                media_id,
+            )
+
+            self.load_selected_collection_media()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Remove Media",
+                f"An error occurred while removing media:\n\n{error}",
+            )
+
+
+# ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

@@ -1,4 +1,3 @@
-
 # ui/pages/recently_deleted_page.py
 
 from datetime import datetime, timezone
@@ -6,7 +5,7 @@ from typing import TypedDict
 
 from sqlalchemy import Engine
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -14,6 +13,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
+    QMenu,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -48,6 +48,15 @@ from medbia.ui.pages.base_page import BasePage
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+
+class SortableTableWidgetItem(QTableWidgetItem):
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        other_value = other.data(Qt.ItemDataRole.UserRole + 1)
+
+        return self_value < other_value
 
 
 class DeletedItem(TypedDict):
@@ -121,6 +130,7 @@ class RecentlyDeletedPage(BasePage):
             "Details",
             "Date Deleted",
         ])
+        self.item_table.setSortingEnabled(True)
 
         self.item_table.setEditTriggers(
             QTableWidget.EditTrigger.NoEditTriggers
@@ -140,6 +150,14 @@ class RecentlyDeletedPage(BasePage):
 
         self.item_table.itemSelectionChanged.connect(
             self.update_button_states
+        )
+
+        self.item_table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.item_table.customContextMenuRequested.connect(
+            self.open_context_menu
         )
 
         # --------------------------------
@@ -271,6 +289,7 @@ class RecentlyDeletedPage(BasePage):
             reverse = True,
         )
 
+        self.item_table.setSortingEnabled(False)
         self.item_table.setRowCount(len(items))
 
         for row, record in enumerate(items):
@@ -282,7 +301,13 @@ class RecentlyDeletedPage(BasePage):
             ]
 
             for column, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+                sort_value = (
+                    record["date_deleted"] or ""
+                    if (column == 3)
+                    else value.casefold()
+                )
+                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
                 self.item_table.setItem(row, column, item)
 
                 if (column == 1):
@@ -294,8 +319,40 @@ class RecentlyDeletedPage(BasePage):
                         ),
                     )
 
+        self.item_table.setSortingEnabled(True)
+        self.item_table.sortItems(3, Qt.SortOrder.DescendingOrder)
         self.item_table.clearSelection()
         self.update_button_states()
+
+    # --------------------------------
+
+    def open_context_menu(self, position: QPoint) -> None:
+        clicked_item: QTableWidgetItem | None = self.item_table.itemAt(
+            position
+        )
+
+        if (clicked_item is None):
+            return
+
+        self.item_table.selectRow(clicked_item.row())
+
+        if (self.get_selected_item() is None):
+            return
+
+        menu: QMenu = QMenu(self)
+
+        restore_action = menu.addAction("Restore Item")
+        delete_action = menu.addAction("Erase Item")
+
+        selected_action = menu.exec(
+            self.item_table.viewport().mapToGlobal(position)
+        )
+
+        if (selected_action == restore_action):
+            self.restore_selected_item()
+
+        elif (selected_action == delete_action):
+            self.delete_selected_item()
 
     # --------------------------------
 

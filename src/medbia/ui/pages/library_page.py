@@ -47,6 +47,15 @@ from medbia.ui.pages.base_page import BasePage
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
+class SortableTableWidgetItem(QTableWidgetItem):
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        other_value = other.data(Qt.ItemDataRole.UserRole + 1)
+
+        return self_value < other_value
+
+
 class LibraryPage(BasePage):
 
     def __init__(self, engine: Engine, user_id: int) -> None:
@@ -186,6 +195,11 @@ class LibraryPage(BasePage):
         self.media_table.verticalHeader().setVisible(False)
 
         header: QHeaderView = self.media_table.horizontalHeader()
+        header.setSectionsClickable(True)
+        header.setSortIndicatorShown(True)
+
+        self.media_table.setSortingEnabled(True)
+        self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
 
@@ -266,6 +280,7 @@ class LibraryPage(BasePage):
     # --------------------------------
 
     def display_media(self, media: list[MediaRecord]) -> None:
+        self.media_table.setSortingEnabled(False)
         self.media_table.setRowCount(len(media))
 
         for row_index, record in enumerate(media):
@@ -284,13 +299,23 @@ class LibraryPage(BasePage):
                 "Yes" if record["is_wishlisted"] else "No",
             ]
 
-            for column_index, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+            sort_values: list[str | int | float | bool] = [
+                record["title"].casefold(),
+                record["media_type"].casefold(),
+                record["creators"].casefold(),
+                record["genres"].casefold(),
+                int(record["year"]) if record["year"] else -1,
+                record["status"].casefold(),
+                record["rating"] if record["rating"] is not None else -1.0,
+                record["is_wishlisted"],
+            ]
 
-                self.media_table.setItem(
-                    row_index,
-                    column_index,
-                    item,
+            for column_index, value in enumerate(values):
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+
+                item.setData(
+                    Qt.ItemDataRole.UserRole + 1,
+                    sort_values[column_index],
                 )
 
                 if (column_index == 0):
@@ -298,6 +323,14 @@ class LibraryPage(BasePage):
                         Qt.ItemDataRole.UserRole,
                         record["media_id"],
                     )
+
+                self.media_table.setItem(
+                    row_index,
+                    column_index,
+                    item,
+                )
+
+        self.media_table.setSortingEnabled(True)
 
         self.update_selection_buttons()
 
@@ -545,16 +578,7 @@ class LibraryPage(BasePage):
             media_id,
         )
 
-        for index in range(dialog.genre_list.count()):
-            item: QListWidgetItem | None = dialog.genre_list.item(index)
-
-            if (item is None):
-                continue
-
-            genre_id: int = item.data(Qt.ItemDataRole.UserRole)
-
-            if (genre_id in selected_genre_ids):
-                item.setCheckState(Qt.CheckState.Checked)
+        dialog.set_selected_genre_ids(selected_genre_ids)
 
         if (dialog.exec() != QDialog.DialogCode.Accepted):
             return

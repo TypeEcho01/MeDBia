@@ -1,4 +1,3 @@
-
 # ui/dialogs/add_media_dialog.py
 
 from PySide6.QtWidgets import (
@@ -19,7 +18,7 @@ from PySide6.QtWidgets import (
 
 from PySide6.QtCore import QDate, Qt
 
-from medbia.services.genre_service import GenreRecord, get_genres
+from medbia.services.genre_service import GenreRecord
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -97,6 +96,10 @@ class AddMediaDialog(QDialog):
             QListWidget.SelectionMode.NoSelection
         )
 
+        self.genre_list.itemClicked.connect(
+            self.toggle_genre_selection
+        )
+
         genre_list_layout: QVBoxLayout = QVBoxLayout()
         genre_list_layout.addWidget(self.genre_list)
 
@@ -166,7 +169,7 @@ class AddMediaDialog(QDialog):
         if (not role):
             role = "Creator"
 
-        self.creator_list.addItem(f"{creator} — {role}")
+        self.creator_list.addItem(f"{creator}  —  {role}")
 
         self.creator_input.clear()
         self.creator_input.setFocus()
@@ -197,20 +200,79 @@ class AddMediaDialog(QDialog):
         self.genre_list.clear()
 
         for genre in genres:
-            item: QListWidgetItem = QListWidgetItem(genre["name"])
+            item: QListWidgetItem = QListWidgetItem(
+                f'[    ]  {genre["name"]}'
+            )
 
             item.setData(
                 Qt.ItemDataRole.UserRole,
                 genre["genre_id"],
             )
 
-            item.setFlags(
-                item.flags() | Qt.ItemFlag.ItemIsUserCheckable
+            item.setData(
+                Qt.ItemDataRole.UserRole + 1,
+                genre["name"],
             )
 
-            item.setCheckState(Qt.CheckState.Unchecked)
+            item.setData(
+                Qt.ItemDataRole.UserRole + 2,
+                False,
+            )
 
             self.genre_list.addItem(item)
+
+    # --------------------------------
+
+    def toggle_genre_selection(
+        self,
+        item: QListWidgetItem,
+    ) -> None:
+        is_selected: bool = bool(
+            item.data(Qt.ItemDataRole.UserRole + 2)
+        )
+
+        is_selected = not is_selected
+
+        genre_name: str = item.data(
+            Qt.ItemDataRole.UserRole + 1
+        )
+
+        item.setData(
+            Qt.ItemDataRole.UserRole + 2,
+            is_selected,
+        )
+
+        item.setText(
+            f'[{"✓" if is_selected else "    "}]  {genre_name}'
+        )
+
+    # --------------------------------
+
+    def set_selected_genre_ids(
+        self,
+        selected_genre_ids: list[int],
+    ) -> None:
+        for index in range(self.genre_list.count()):
+            item: QListWidgetItem | None = self.genre_list.item(index)
+
+            if (item is None):
+                continue
+
+            genre_id: int = item.data(Qt.ItemDataRole.UserRole)
+            is_selected: bool = genre_id in selected_genre_ids
+
+            genre_name: str = item.data(
+                Qt.ItemDataRole.UserRole + 1
+            )
+
+            item.setData(
+                Qt.ItemDataRole.UserRole + 2,
+                is_selected,
+            )
+
+            item.setText(
+                f'[{"✓" if is_selected else "    "}]  {genre_name}'
+            )
 
     # --------------------------------
 
@@ -223,7 +285,11 @@ class AddMediaDialog(QDialog):
             if (item is None):
                 continue
 
-            if (item.checkState() == Qt.CheckState.Checked):
+            is_selected: bool = bool(
+                item.data(Qt.ItemDataRole.UserRole + 2)
+            )
+
+            if (is_selected):
                 genre_id: int = item.data(Qt.ItemDataRole.UserRole)
                 genre_ids.append(genre_id)
 

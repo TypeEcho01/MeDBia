@@ -2,7 +2,7 @@
 
 from sqlalchemy import Engine
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QPoint
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QInputDialog,
     QMessageBox,
+    QMenu,
+    QLineEdit
 )
 
 from medbia.ui.pages.base_page import BasePage
@@ -28,6 +30,15 @@ from sqlalchemy.exc import IntegrityError
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+class SortableTableWidgetItem(QTableWidgetItem):
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        other_value = other.data(Qt.ItemDataRole.UserRole + 1)
+
+        return self_value < other_value
+
 
 class GenresPage(BasePage):
 
@@ -59,6 +70,11 @@ class GenresPage(BasePage):
         header_layout.addWidget(self.add_button)
 
         self.layout.addLayout(header_layout)
+
+        self.genre_search: QLineEdit = QLineEdit()
+        self.genre_search.setPlaceholderText("Search genres...")
+        self.genre_search.textChanged.connect(self.apply_genre_search)
+        self.layout.addWidget(self.genre_search)
 
         self.genre_table: QTableWidget = QTableWidget()
 
@@ -94,6 +110,16 @@ class GenresPage(BasePage):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
 
         self.genre_table.verticalHeader().setDefaultSectionSize(36)
+        self.genre_table.setSortingEnabled(True)
+        self.genre_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+
+        self.genre_table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.genre_table.customContextMenuRequested.connect(
+            self.open_genre_context_menu
+        )
 
         header.setMinimumHeight(36)
         header.setDefaultAlignment(
@@ -110,11 +136,28 @@ class GenresPage(BasePage):
 
     def load_genres(self) -> None:
         self.genre_records = get_genres(self.engine)
-        self.display_genres(self.genre_records)
+        self.apply_genre_search()
+
+    # --------------------------------
+
+    def apply_genre_search(self) -> None:
+        search_text: str = self.genre_search.text().strip().casefold()
+
+        filtered_genres: list[GenreRecord] = [
+            genre
+            for genre in self.genre_records
+            if (
+                search_text in genre["name"].casefold()
+                or search_text in genre["description"].casefold()
+            )
+        ]
+
+        self.display_genres(filtered_genres)
 
     # --------------------------------
 
     def display_genres(self, genres: list[GenreRecord]) -> None:
+        self.genre_table.setSortingEnabled(False)
         self.genre_table.setRowCount(len(genres))
 
         for row_index, genre in enumerate(genres):
@@ -124,7 +167,9 @@ class GenresPage(BasePage):
             ]
 
             for column_index, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+                sort_value: str = value.casefold()
+                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
                 self.genre_table.setItem(row_index, column_index, item)
 
                 if (column_index == 0):
@@ -133,6 +178,8 @@ class GenresPage(BasePage):
                         genre["genre_id"],
                     )
 
+        self.genre_table.setSortingEnabled(True)
+        self.genre_table.sortItems(0, Qt.SortOrder.AscendingOrder)
     # --------------------------------
 
     def update_selection_buttons(self) -> None:
@@ -336,6 +383,31 @@ class GenresPage(BasePage):
                 "Unable to Delete Genre",
                 f"An error occurred while deleting the genre:\n\n{error}",
             )
+
+    # --------------------------------
+
+    def open_genre_context_menu(self, position: QPoint) -> None:
+        item: QTableWidgetItem | None = self.genre_table.itemAt(position)
+
+        if (item is None):
+            return
+
+        self.genre_table.selectRow(item.row())
+
+        menu: QMenu = QMenu(self)
+
+        edit_action = menu.addAction("Edit Genre")
+        delete_action = menu.addAction("Delete Genre")
+
+        selected_action = menu.exec(
+            self.genre_table.viewport().mapToGlobal(position)
+        )
+
+        if (selected_action == edit_action):
+            self.open_edit_genre_dialog()
+
+        elif (selected_action == delete_action):
+            self.open_delete_genre_dialog()
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

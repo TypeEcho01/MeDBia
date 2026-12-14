@@ -17,7 +17,8 @@ from PySide6.QtWidgets import (
     QTableWidgetItem,
     QHeaderView,
     QVBoxLayout,
-    QMenu
+    QMenu,
+    QLineEdit
 )
 
 from medbia.services.collection_service import (
@@ -44,6 +45,15 @@ from medbia.ui.pages.base_page import BasePage
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+class SortableTableWidgetItem(QTableWidgetItem):
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        other_value = other.data(Qt.ItemDataRole.UserRole + 1)
+
+        return self_value < other_value
+
 
 class CollectionsPage(BasePage):
 
@@ -88,6 +98,11 @@ class CollectionsPage(BasePage):
 
         self.layout.addWidget(collections_label)
 
+        self.collection_search: QLineEdit = QLineEdit()
+        self.collection_search.setPlaceholderText("Search collections...")
+        self.collection_search.textChanged.connect(self.apply_collection_search)
+        self.layout.addWidget(self.collection_search)
+
         self.collection_table: QTableWidget = QTableWidget()
 
         self.collection_table.setColumnCount(2)
@@ -116,6 +131,14 @@ class CollectionsPage(BasePage):
             self.load_selected_collection_media
         )
 
+        self.collection_table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.collection_table.customContextMenuRequested.connect(
+            self.open_collection_context_menu
+        )
+
         self.collection_table.verticalHeader().setVisible(False)
 
         collection_header: QHeaderView = self.collection_table.horizontalHeader()
@@ -131,6 +154,8 @@ class CollectionsPage(BasePage):
         )
 
         self.collection_table.verticalHeader().setDefaultSectionSize(36)
+        self.collection_table.setSortingEnabled(True)
+        self.collection_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
         self.layout.addWidget(self.collection_table)
 
@@ -155,6 +180,11 @@ class CollectionsPage(BasePage):
         media_header_layout.addWidget(self.add_media_button)
 
         self.layout.addLayout(media_header_layout)
+
+        self.media_search: QLineEdit = QLineEdit()
+        self.media_search.setPlaceholderText("Search items in this collection...")
+        self.media_search.textChanged.connect(self.apply_media_search)
+        self.layout.addWidget(self.media_search)
 
         # --------------------------------
 
@@ -222,6 +252,8 @@ class CollectionsPage(BasePage):
             self.media_table.setColumnWidth(column_index, width)
 
         self.media_table.verticalHeader().setDefaultSectionSize(36)
+        self.media_table.setSortingEnabled(True)
+        self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
         self.layout.addWidget(self.media_table)
 
@@ -240,7 +272,51 @@ class CollectionsPage(BasePage):
             self.user_id,
         )
 
-        self.display_collections(self.collections)
+        self.apply_collection_search()
+
+    # --------------------------------
+
+    def apply_collection_search(self) -> None:
+        search_text: str = self.collection_search.text().strip().casefold()
+
+        selected_collection_id: int | None = None
+        selected_row: int = self.collection_table.currentRow()
+
+        if (selected_row >= 0):
+            selected_item: QTableWidgetItem | None = self.collection_table.item(
+                selected_row,
+                0,
+            )
+
+            if (selected_item is not None):
+                selected_collection_id = selected_item.data(
+                    Qt.ItemDataRole.UserRole
+                )
+
+        filtered_collections: list[CollectionRecord] = [
+            collection
+            for collection in self.collections
+            if (
+                search_text in collection["name"].casefold()
+                or search_text in collection["description"].casefold()
+            )
+        ]
+
+        self.display_collections(filtered_collections)
+
+        if (selected_collection_id is not None):
+            for row_index in range(self.collection_table.rowCount()):
+                item: QTableWidgetItem | None = self.collection_table.item(
+                    row_index,
+                    0,
+                )
+
+                if (
+                    item is not None
+                    and item.data(Qt.ItemDataRole.UserRole) == selected_collection_id
+                ):
+                    self.collection_table.selectRow(row_index)
+                    break
 
     # --------------------------------
 
@@ -248,6 +324,7 @@ class CollectionsPage(BasePage):
         self,
         collections: list[CollectionRecord],
     ) -> None:
+        self.collection_table.setSortingEnabled(False)
         self.collection_table.setRowCount(len(collections))
 
         self.collection_table.clearSelection()
@@ -259,7 +336,8 @@ class CollectionsPage(BasePage):
             ]
 
             for column_index, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+                item.setData(Qt.ItemDataRole.UserRole + 1, value.casefold())
 
                 self.collection_table.setItem(
                     row_index,
@@ -272,6 +350,9 @@ class CollectionsPage(BasePage):
                         Qt.ItemDataRole.UserRole,
                         collection["collection_id"],
                     )
+
+        self.collection_table.setSortingEnabled(True)
+        self.collection_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
         self.collection_media = []
         self.display_collection_media([])
@@ -305,8 +386,31 @@ class CollectionsPage(BasePage):
             collection_id,
         )
 
-        self.display_collection_media(self.collection_media)
+        self.apply_media_search()
         self.update_selection_buttons()
+
+    # --------------------------------
+
+    def apply_media_search(self) -> None:
+        search_text: str = self.media_search.text().strip().casefold()
+
+        filtered_media: list[CollectionMediaRecord] = [
+            record
+            for record in self.collection_media
+            if (
+                search_text in record["title"].casefold()
+                or search_text in record["media_type"].casefold()
+                or search_text in record["creators"].casefold()
+                or search_text in record["year"].casefold()
+                or search_text in record["status"].casefold()
+                or (
+                    record["rating"] is not None
+                    and search_text in f'{record["rating"]:g}/10'.casefold()
+                )
+            )
+        ]
+
+        self.display_collection_media(filtered_media)
 
     # --------------------------------
 
@@ -314,6 +418,7 @@ class CollectionsPage(BasePage):
         self,
         media: list[CollectionMediaRecord],
     ) -> None:
+        self.media_table.setSortingEnabled(False)
         self.media_table.setRowCount(len(media))
 
         self.media_table.clearSelection()
@@ -335,7 +440,24 @@ class CollectionsPage(BasePage):
             ]
 
             for column_index, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+
+                if (column_index == 3):
+                    sort_value = (
+                        int(value)
+                        if (value.isdigit())
+                        else -1
+                    )
+                elif (column_index == 5):
+                    sort_value = (
+                        float(record["rating"])
+                        if (record["rating"] is not None)
+                        else -1.0
+                    )
+                else:
+                    sort_value = value.casefold()
+
+                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
 
                 self.media_table.setItem(
                     row_index,
@@ -349,6 +471,8 @@ class CollectionsPage(BasePage):
                         record["media_id"],
                     )
 
+        self.media_table.setSortingEnabled(True)
+        self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
         self.update_media_selection_buttons()
 
     # --------------------------------
@@ -370,6 +494,31 @@ class CollectionsPage(BasePage):
         )
 
         self.remove_media_button.setEnabled(has_selection)
+
+    # --------------------------------
+
+    def open_collection_context_menu(self, position: QPoint) -> None:
+        item: QTableWidgetItem | None = self.collection_table.itemAt(position)
+
+        if (item is None):
+            return
+
+        self.collection_table.selectRow(item.row())
+
+        menu: QMenu = QMenu(self)
+
+        edit_action = menu.addAction("Edit Collection")
+        delete_action = menu.addAction("Delete Collection")
+
+        selected_action = menu.exec(
+            self.collection_table.viewport().mapToGlobal(position)
+        )
+
+        if (selected_action == edit_action):
+            self.open_edit_collection_dialog()
+
+        elif (selected_action == delete_action):
+            self.delete_selected_collection()
 
     # --------------------------------
 

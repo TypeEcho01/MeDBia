@@ -3,7 +3,7 @@
 
 from sqlalchemy import Engine
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QPoint
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -14,7 +14,8 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QHeaderView,
     QInputDialog,
-    QMessageBox
+    QMessageBox,
+    QMenu
 )
 
 from medbia.ui.pages.base_page import BasePage
@@ -28,6 +29,15 @@ from medbia.services.creator_service import (
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+class SortableTableWidgetItem(QTableWidgetItem):
+
+    def __lt__(self, other: QTableWidgetItem) -> bool:
+        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        other_value = other.data(Qt.ItemDataRole.UserRole + 1)
+
+        return self_value < other_value
+
 
 class CreatorsPage(BasePage):
 
@@ -101,6 +111,16 @@ class CreatorsPage(BasePage):
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
 
         self.creator_table.verticalHeader().setDefaultSectionSize(36)
+        self.creator_table.setSortingEnabled(True)
+        self.creator_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+
+        self.creator_table.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+
+        self.creator_table.customContextMenuRequested.connect(
+            self.open_creator_context_menu
+        )
 
         header.setMinimumHeight(36)
         header.setDefaultAlignment(
@@ -122,6 +142,7 @@ class CreatorsPage(BasePage):
     # --------------------------------
 
     def display_creators(self, creators: list[CreatorRecord]) -> None:
+        self.creator_table.setSortingEnabled(False)
         self.creator_table.setRowCount(len(creators))
 
         for row_index, creator in enumerate(creators):
@@ -131,12 +152,19 @@ class CreatorsPage(BasePage):
             ]
 
             for column_index, value in enumerate(values):
-                item: QTableWidgetItem = QTableWidgetItem(value)
+                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+                sort_value: str = value.casefold()
+                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
                 self.creator_table.setItem(row_index, column_index, item)
 
                 if (column_index == 0):
-                    item.setData(Qt.ItemDataRole.UserRole, row_index)
+                    item.setData(
+                        Qt.ItemDataRole.UserRole,
+                        creator["creator_id"],
+                    )
 
+        self.creator_table.setSortingEnabled(True)
+        self.creator_table.sortItems(0, Qt.SortOrder.AscendingOrder)
     # --------------------------------
 
     def filter_creators(self) -> None:
@@ -218,13 +246,19 @@ class CreatorsPage(BasePage):
             )
             return
 
-        creator: CreatorRecord = self.creator_records[
-            self.creator_table.item(selected_row, 0).data(Qt.ItemDataRole.UserRole)
-        ]
+        creator_id: int = self.creator_table.item(
+            selected_row,
+            0,
+        ).data(Qt.ItemDataRole.UserRole)
+
+        creator: CreatorRecord = next(
+            record
+            for record in self.creator_records
+            if (record["creator_id"] == creator_id)
+        )
 
         name: str
         accepted: bool
-
         name, accepted = QInputDialog.getText(
             self,
             "Edit Creator",
@@ -288,12 +322,16 @@ class CreatorsPage(BasePage):
             )
             return
 
-        creator_index: int = self.creator_table.item(
+        creator_id: int = self.creator_table.item(
             selected_row,
             0,
         ).data(Qt.ItemDataRole.UserRole)
 
-        creator: CreatorRecord = self.creator_records[creator_index]
+        creator: CreatorRecord = next(
+            record
+            for record in self.creator_records
+            if (record["creator_id"] == creator_id)
+        )
 
         confirmation: QMessageBox.StandardButton = QMessageBox.question(
             self,
@@ -322,6 +360,31 @@ class CreatorsPage(BasePage):
                 "Unable to Delete Creator",
                 f"An error occurred while deleting the creator:\n\n{error}",
             )
+
+    # --------------------------------
+
+    def open_creator_context_menu(self, position: QPoint) -> None:
+        item: QTableWidgetItem | None = self.creator_table.itemAt(position)
+
+        if (item is None):
+            return
+
+        self.creator_table.selectRow(item.row())
+
+        menu: QMenu = QMenu(self)
+
+        edit_action = menu.addAction("Edit Creator")
+        delete_action = menu.addAction("Delete Creator")
+
+        selected_action = menu.exec(
+            self.creator_table.viewport().mapToGlobal(position)
+        )
+
+        if (selected_action == edit_action):
+            self.open_edit_creator_dialog()
+
+        elif (selected_action == delete_action):
+            self.open_delete_creator_dialog()
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

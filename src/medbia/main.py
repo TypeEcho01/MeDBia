@@ -29,8 +29,13 @@ def main() -> int:
     window: MainWindow = MainWindow(engine, user_id)
     window.show()
 
-    return application.exec()
+    return_code: int
+    try:
+        return_code = application.exec()
+    except (SystemExit, KeyboardInterrupt):
+        return_code = 0
 
+    return return_code
 
 if (__name__ == "__main__"):
     raise SystemExit(main())

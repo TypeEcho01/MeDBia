@@ -1,31 +1,40 @@
-
 # ui/dialogs/edit_media_dialog.py
 
-from PySide6.QtCore import QDate
-from PySide6.QtWidgets import QComboBox, QPushButton
+from sqlalchemy import Engine
+
+from PySide6.QtCore import QDate, Qt
+from PySide6.QtWidgets import QPushButton
 
 from medbia.ui.dialogs.add_media_dialog import AddMediaDialog
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
+
 class EditMediaDialog(AddMediaDialog):
 
     def __init__(
-            self,
-            title: str,
-            media_type: str,
-            creators: list[tuple[str, str]],
-            release_date: str,
-            status: str,
-            rating: float | None = None,
+        self,
+        engine: Engine,
+        user_id: int,
+        title: str,
+        media_type_id: int,
+        creators: list[tuple[str, str]],
+        release_date: str,
+        status: str,
+        rating: float | None = None,
     ) -> None:
-        super().__init__()
+        super().__init__(engine, user_id)
 
         self.setWindowTitle("Edit Media")
 
         self.title_input.setText(title)
-        self.type_input.setCurrentText(media_type)
+
+        media_type_index: int = self.type_input.findData(media_type_id)
+
+        if (media_type_index >= 0):
+            self.type_input.setCurrentIndex(media_type_index)
+
         self.status_input.setCurrentText(status)
 
         for creator, role in creators:
@@ -39,24 +48,51 @@ class EditMediaDialog(AddMediaDialog):
                 self.release_date_input.setDate(date)
 
         # --------------------------------
-
-        self.rating_input: QComboBox = QComboBox()
-        self.rating_input.addItem("—", None)
-
-        for step in range(21):
-            rating_value: float = step / 2
-            self.rating_input.addItem(f"{rating_value:.1f}", rating_value)
+        # Rating
 
         self.rating_input.setCurrentIndex(
             self.rating_input.findData(rating)
         )
 
-        self.form_layout.addRow("Rating:", self.rating_input)
-
         # --------------------------------
+        # View Details Button
 
-        self.notes_button: QPushButton = QPushButton("View/Edit Notes")
-        self.form_layout.addRow(self.notes_button)
+        self.notes_button: QPushButton = QPushButton("Open View Details")
+        self.notes_button.setFixedSize(180, 32)
+        self.notes_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        self.notes_button.setStyleSheet(
+            """
+            QPushButton {
+                background-color: #303844;
+                color: #E6EAF0;
+                border: 1px solid #465363;
+                border-radius: 5px;
+                padding: 4px 10px;
+                font-size: 12px;
+                font-weight: bold;
+            }
+
+            QPushButton:hover {
+                background-color: #3B4858;
+                border-color: #6FA8DC;
+            }
+
+            QPushButton:pressed {
+                background-color: #27313D;
+            }
+            """
+        )
+
+        # Insert above the Save / Cancel buttons.
+
+        main_layout = self.layout()
+
+        main_layout.insertWidget(
+            main_layout.count() - 1,
+            self.notes_button,
+            alignment = Qt.AlignmentFlag.AlignCenter,
+        )
 
     # --------------------------------
 
@@ -64,6 +100,5 @@ class EditMediaDialog(AddMediaDialog):
         rating: float | None = self.rating_input.currentData()
 
         return rating
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

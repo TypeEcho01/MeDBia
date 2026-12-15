@@ -165,6 +165,18 @@ class TestDatabaseConnection(unittest.TestCase):
 
         self.assertEqual(len(indexes), 2)
 
+        user_media_indexes: list[ReflectedIndex] = get_indexes(
+            self.engine,
+            "UserMedia",
+        )
+
+        user_media_index_names: list[str] = [
+            str(index["name"])
+            for index in user_media_indexes
+        ]
+
+        self.assertIn("IX_UserMedia_Active_Archived", user_media_index_names)
+
         index_names: list[str] = [
             str(index["name"])
             for index in indexes
@@ -208,7 +220,7 @@ class TestDatabaseConnection(unittest.TestCase):
             "UserMedia",
         )
 
-        self.assertEqual(len(check_constraints), 4)
+        self.assertEqual(len(check_constraints), 5)
 
         constraint_expressions: list[str] = [
             str(constraint["sqltext"])
@@ -223,6 +235,7 @@ class TestDatabaseConnection(unittest.TestCase):
         self.assertIn("IsFavorite IN (0, 1)", constraint_expressions)
         self.assertIn("IsWishlisted IN (0, 1)", constraint_expressions)
         self.assertIn("IsDeleted IN (0, 1)", constraint_expressions)
+        self.assertIn("IsArchived IN (0, 1)", constraint_expressions)
 
     def test_all_check_constraints(self) -> None:
         check_constraints: dict[str, list[ReflectedCheckConstraint]] = get_all_check_constraints(
@@ -231,7 +244,7 @@ class TestDatabaseConnection(unittest.TestCase):
 
         self.assertEqual(len(check_constraints), 14)
         self.assertIn("UserMedia", check_constraints)
-        self.assertEqual(len(check_constraints["UserMedia"]), 4)
+        self.assertEqual(len(check_constraints["UserMedia"]), 5)
         self.assertIsInstance(check_constraints["Media"], list)
 
     def test_columns(self) -> None:
@@ -240,7 +253,7 @@ class TestDatabaseConnection(unittest.TestCase):
             "UserMedia",
         )
 
-        self.assertEqual(len(columns), 13)
+        self.assertEqual(len(columns), 14)
 
         columns_by_name: dict[str, ReflectedColumn] = {
             str(column["name"]): column
@@ -253,6 +266,7 @@ class TestDatabaseConnection(unittest.TestCase):
         self.assertEqual(columns_by_name["IsFavorite"]["default"], "0")
         self.assertEqual(columns_by_name["IsWishlisted"]["default"], "0")
         self.assertEqual(columns_by_name["IsDeleted"]["default"], "0")
+        self.assertEqual(columns_by_name["IsArchived"]["default"], "0")
 
     def test_get_column(self) -> None:
         column: ReflectedColumn | None = get_column(

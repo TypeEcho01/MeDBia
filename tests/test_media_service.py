@@ -6,8 +6,11 @@ from sqlalchemy import Engine, create_engine, text
 
 from medbia.services.media_service import (
     MediaRecord,
+    archive_user_media,
+    get_archived_user_media,
     get_user_media,
     permanently_delete_user_media,
+    restore_archived_user_media,
 )
 
 
@@ -84,6 +87,7 @@ class TestMediaService(unittest.TestCase):
                     Notes TEXT,
                     Rating REAL,
                     IsDeleted INTEGER NOT NULL DEFAULT 0,
+                    IsArchived INTEGER NOT NULL DEFAULT 0,
                     IsWishlisted INTEGER NOT NULL DEFAULT 0
                 )
             """))
@@ -245,6 +249,37 @@ class TestMediaService(unittest.TestCase):
 
         self.assertEqual(interstellar["creators"], "")
         self.assertEqual(interstellar["year"], "2014")
+
+    # --------------------------------
+
+    def test_archiving_removes_media_from_normal_library(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+
+        media: list[MediaRecord] = get_user_media(self.engine, 1)
+
+        self.assertEqual(media, [])
+
+    def test_archived_media_can_be_retrieved(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+
+        media: list[MediaRecord] = get_archived_user_media(self.engine, 1)
+
+        self.assertEqual(len(media), 1)
+        self.assertEqual(media[0]["title"], "Dune")
+
+    def test_restoring_archived_media_returns_it_to_library(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+        restore_archived_user_media(self.engine, 1, 1)
+
+        media: list[MediaRecord] = get_user_media(self.engine, 1)
+        archived_media: list[MediaRecord] = get_archived_user_media(
+            self.engine,
+            1,
+        )
+
+        self.assertEqual(len(media), 1)
+        self.assertEqual(media[0]["title"], "Dune")
+        self.assertEqual(archived_media, [])
 
     # --------------------------------
 

@@ -28,6 +28,7 @@ class CreatorAssignment(TypedDict):
 
 class MediaDetails(TypedDict):
     title: str
+    media_type_id: int
     media_type: str
     release_date: str
     status: str
@@ -55,7 +56,6 @@ def get_user_media(
                     M.MediaID AS media_id,
                     M.Title AS title,
                     MT.Name AS media_type,
-                    UM.Rating AS rating,
                     UM.Rating AS rating,
                     UM.IsWishlisted AS is_wishlisted,
                     COALESCE(
@@ -87,6 +87,7 @@ def get_user_media(
                    AND C.IsDeleted = 0
                 WHERE UM.UserID = :user_id
                   AND UM.IsDeleted = 0
+                  AND UM.IsArchived = 0
                   AND M.IsDeleted = 0
                   AND MT.IsDeleted = 0
                   AND (:wishlisted_only = 0 OR UM.IsWishlisted = 1)
@@ -131,6 +132,143 @@ def get_user_media(
         ]
 
     return media
+
+
+def get_archived_user_media(
+    engine: Engine,
+    user_id: int,
+) -> list[MediaRecord]:
+    with engine.connect() as connection:
+        result = connection.execute(
+            text("""
+                SELECT
+                    M.MediaID AS media_id,
+                    M.Title AS title,
+                    MT.Name AS media_type,
+                    UM.Rating AS rating,
+                    UM.IsWishlisted AS is_wishlisted,
+                    COALESCE(
+                        GROUP_CONCAT(DISTINCT C.Name),
+                        ''
+                    ) AS creators,
+                    COALESCE(
+                        (
+                            SELECT GROUP_CONCAT(G.Name, ', ')
+                            FROM MediaGenres AS MG
+                            JOIN Genres AS G
+                                ON G.GenreID = MG.GenreID
+                            WHERE MG.MediaID = M.MediaID
+                              AND G.IsDeleted = 0
+                        ),
+                        ''
+                    ) AS genres,
+                    SUBSTR(M.ReleaseDate, 1, 4) AS year,
+                    UM.Status AS status
+                FROM UserMedia AS UM
+                JOIN Media AS M
+                    ON M.MediaID = UM.MediaID
+                JOIN MediaTypes AS MT
+                    ON MT.MediaTypeID = UM.MediaTypeID
+                LEFT JOIN MediaCreators AS MC
+                    ON MC.MediaID = M.MediaID
+                LEFT JOIN Creators AS C
+                    ON C.CreatorID = MC.CreatorID
+                   AND C.IsDeleted = 0
+                WHERE UM.UserID = :user_id
+                  AND UM.IsDeleted = 0
+                  AND UM.IsArchived = 1
+                  AND M.IsDeleted = 0
+                  AND MT.IsDeleted = 0
+                GROUP BY
+                    M.MediaID,
+                    M.Title,
+                    MT.Name,
+                    M.ReleaseDate,
+                    UM.Status, 
+                    UM.Rating
+                ORDER BY M.Title COLLATE NOCASE
+            """).columns(
+                media_id = Integer,
+                title = String,
+                media_type = String,
+                creators = String,
+                genres = String,
+                year = String,
+                status = String,
+                rating = Float,
+                is_wishlisted = Integer,
+            ),
+            {
+                "user_id": user_id,
+            }
+        )
+
+        media: list[MediaRecord] = [
+            {
+                "media_id": row.media_id,
+                "title": row.title,
+                "media_type": row.media_type,
+                "creators": row.creators,
+                "genres": row.genres,
+                "year": (row.year or ""),
+                "status": row.status,
+                "rating": row.rating,
+                "is_wishlisted": bool(row.is_wishlisted),
+            }
+            for row in result
+        ]
+
+    return media
+
+
+def archive_user_media(
+    engine: Engine,
+    user_id: int,
+    media_id: int,
+) -> None:
+    with engine.begin() as connection:
+        result = connection.execute(
+            text("""
+                UPDATE UserMedia
+                SET IsArchived = 1
+                WHERE UserID = :user_id
+                  AND MediaID = :media_id
+                  AND IsDeleted = 0
+                  AND IsArchived = 0
+            """),
+            {
+                "user_id": user_id,
+                "media_id": media_id,
+            },
+        )
+
+        if (result.rowcount == 0):
+            raise ValueError("The user's active, unarchived media entry could not be found.")
+
+
+def restore_archived_user_media(
+    engine: Engine,
+    user_id: int,
+    media_id: int,
+) -> None:
+    with engine.begin() as connection:
+        result = connection.execute(
+            text("""
+                UPDATE UserMedia
+                SET IsArchived = 0
+                WHERE UserID = :user_id
+                  AND MediaID = :media_id
+                  AND IsDeleted = 0
+                  AND IsArchived = 1
+            """),
+            {
+                "user_id": user_id,
+                "media_id": media_id,
+            },
+        )
+
+        if (result.rowcount == 0):
+            raise ValueError("The user's archived media entry could not be found.")
 
 
 # --------------------------------
@@ -216,6 +354,7 @@ def get_media_details(
             text("""
                 SELECT
                     M.Title AS title,
+                    MT.MediaTypeID AS media_type_id,
                     MT.Name AS media_type,
                     COALESCE(M.ReleaseDate, '') AS release_date,
                     UM.Status AS status
@@ -230,10 +369,11 @@ def get_media_details(
                   AND M.IsDeleted = 0
                   AND MT.IsDeleted = 0
             """).columns(
-                title = String,
-                media_type = String,
-                release_date = String,
-                status = String,
+                title=String,
+                media_type_id=Integer,
+                media_type=String,
+                release_date=String,
+                status=String,
             ),
             {
                 "user_id": user_id,
@@ -248,6 +388,7 @@ def get_media_details(
 
         details: MediaDetails = {
             "title": row.title,
+            "media_type_id": row.media_type_id,
             "media_type": row.media_type,
             "release_date": row.release_date,
             "status": row.status,
@@ -317,31 +458,81 @@ def get_media_genres(engine: Engine, media_id: int) -> list[int]:
         ]
 
 
+def _get_media_type_ids(
+    connection,
+    user_id: int,
+    media_type_id: int,
+) -> tuple[int, int]:
+    result = connection.execute(
+        text("""
+            SELECT
+                MediaTypeID,
+                UserID,
+                BaseMediaTypeID
+            FROM MediaTypes
+            WHERE MediaTypeID = :media_type_id
+              AND IsDeleted = 0
+        """),
+        {
+            "media_type_id": media_type_id,
+        },
+    ).one_or_none()
+
+    if (result is None):
+        raise ValueError("The selected media type does not exist or is deleted.")
+
+    if (result.UserID is not None and result.UserID != user_id):
+        raise ValueError("You cannot select another user's media type.")
+
+    user_media_type_id: int = result.MediaTypeID
+
+    if (result.UserID is None):
+        media_type_id_for_media: int = result.MediaTypeID
+
+    elif (result.BaseMediaTypeID is not None):
+        media_type_id_for_media = result.BaseMediaTypeID
+
+    else:
+        other_media_type_id: int | None = connection.execute(
+            text("""
+                SELECT MediaTypeID
+                FROM MediaTypes
+                WHERE Name = 'Other'
+                  AND UserID IS NULL
+                  AND IsDeleted = 0
+            """)
+        ).scalar_one_or_none()
+
+        if (other_media_type_id is None):
+            raise ValueError(
+                "The global 'Other' media type must exist before "
+                "using a custom media type without a default classification."
+            )
+
+        media_type_id_for_media = other_media_type_id
+
+    return media_type_id_for_media, user_media_type_id
+
+
 # --------------------------------
+
 
 def add_user_media(
     engine: Engine,
     user_id: int,
     title: str,
-    media_type: str,
+    media_type_id: int,
     creators: list[tuple[str, str]],
     release_date: str,
     status: str,
 ) -> int:
     with engine.begin() as connection:
 
-        media_type_id: int | None = connection.execute(
-            text("""
-                SELECT MediaTypeID
-                FROM MediaTypes
-                WHERE Name = :media_type
-                  AND IsDeleted = 0
-            """),
-            {"media_type": media_type},
-        ).scalar_one_or_none()
-
-        if (media_type_id is None):
-            raise ValueError(f"Unknown media type: {media_type}")
+        shared_media_type_id, user_media_type_id = _get_media_type_ids(
+            connection,
+            user_id,
+            media_type_id,
+        )
 
         connection.execute(
             text("""
@@ -361,7 +552,7 @@ def add_user_media(
                 )
             """),
             {
-                "media_type_id": media_type_id,
+                "media_type_id": shared_media_type_id,
                 "title": title,
                 "release_date": release_date or None,
             },
@@ -443,7 +634,7 @@ def add_user_media(
             {
                 "user_id": user_id,
                 "media_id": media_id,
-                "media_type_id": media_type_id,
+                "media_type_id": user_media_type_id,
                 "status": status,
             },
         )
@@ -456,44 +647,20 @@ def update_user_media(
     user_id: int,
     media_id: int,
     title: str,
-    media_type: str,
+    media_type_id: int,
     creators: list[tuple[str, str]],
     release_date: str,
     status: str,
 ) -> None:
     with engine.begin() as connection:
-        media_type_id: int | None = connection.execute(
-            text("""
-                SELECT MediaTypeID
-                FROM MediaTypes
-                WHERE Name = :media_type
-                  AND IsDeleted = 0
-            """),
-            {"media_type": media_type},
-        ).scalar_one_or_none()
 
-        if (media_type_id is None):
-            raise ValueError(f"Unknown media type: {media_type}")
-
-        connection.execute(
-            text("""
-                UPDATE Media
-                SET
-                    Title = :title,
-                    MediaTypeID = :media_type_id,
-                    ReleaseDate = :release_date,
-                    UpdatedAt = CURRENT_TIMESTAMP
-                WHERE MediaID = :media_id
-            """),
-            {
-                "title": title,
-                "media_type_id": media_type_id,
-                "release_date": release_date or None,
-                "media_id": media_id,
-            },
+        _, user_media_type_id = _get_media_type_ids(
+            connection,
+            user_id,
+            media_type_id,
         )
 
-        connection.execute(
+        result = connection.execute(
             text("""
                 UPDATE UserMedia
                 SET
@@ -501,11 +668,31 @@ def update_user_media(
                     Status = :status
                 WHERE UserID = :user_id
                   AND MediaID = :media_id
+                  AND IsDeleted = 0
             """),
             {
-                "media_type_id": media_type_id,
+                "media_type_id": user_media_type_id,
                 "status": status,
                 "user_id": user_id,
+                "media_id": media_id,
+            },
+        )
+
+        if (result.rowcount == 0):
+            raise ValueError("The user's active media entry could not be found.")
+
+        connection.execute(
+            text("""
+                UPDATE Media
+                SET
+                    Title = :title,
+                    ReleaseDate = :release_date,
+                    UpdatedAt = CURRENT_TIMESTAMP
+                WHERE MediaID = :media_id
+            """),
+            {
+                "title": title,
+                "release_date": release_date or None,
                 "media_id": media_id,
             },
         )
@@ -518,7 +705,7 @@ def update_user_media(
             {"media_id": media_id},
         )
 
-        for credit_order, (creator_name, creator_role) in enumerate(creators, start = 1):
+        for credit_order, (creator_name, creator_role) in enumerate(creators, start=1):
             creator_id: int | None = connection.execute(
                 text("""
                     SELECT CreatorID
@@ -879,6 +1066,114 @@ def permanently_delete_user_media(
         )
 
 
+def permanently_delete_archived_user_media(
+    engine: Engine,
+    user_id: int,
+    media_id: int,
+) -> None:
+    with engine.begin() as connection:
+
+        is_archived: int | None = connection.execute(
+            text("""
+                SELECT IsArchived
+                FROM UserMedia
+                WHERE UserID = :user_id
+                  AND MediaID = :media_id
+                  AND IsDeleted = 0
+            """),
+            {
+                "user_id": user_id,
+                "media_id": media_id,
+            },
+        ).scalar_one_or_none()
+
+        if (is_archived is None):
+            raise ValueError("The user's active media entry does not exist.")
+
+        if (not is_archived):
+            raise ValueError("Only archived media entries can be permanently deleted.")
+
+        connection.execute(
+            text("""
+                DELETE FROM UserMediaAttributeValues
+                WHERE UserID = :user_id
+                  AND MediaID = :media_id
+            """),
+            {
+                "user_id": user_id,
+                "media_id": media_id,
+            },
+        )
+
+        connection.execute(
+            text("""
+                DELETE FROM UserMedia
+                WHERE UserID = :user_id
+                  AND MediaID = :media_id
+                  AND IsDeleted = 0
+                  AND IsArchived = 1
+            """),
+            {
+                "user_id": user_id,
+                "media_id": media_id,
+            },
+        )
+
+        remaining_users: int | None = connection.execute(
+            text("""
+                SELECT 1
+                FROM UserMedia
+                WHERE MediaID = :media_id
+                LIMIT 1
+            """),
+            {"media_id": media_id},
+        ).scalar_one_or_none()
+
+        if (remaining_users is not None):
+            return
+
+        connection.execute(
+            text("""
+                DELETE FROM MediaRelationships
+                WHERE MediaID = :media_id
+                   OR RelatedMediaID = :media_id
+            """),
+            {"media_id": media_id},
+        )
+
+        connection.execute(
+            text("""
+                DELETE FROM CollectionMedia
+                WHERE MediaID = :media_id
+            """),
+            {"media_id": media_id},
+        )
+
+        connection.execute(
+            text("""
+                DELETE FROM MediaCreators
+                WHERE MediaID = :media_id
+            """),
+            {"media_id": media_id},
+        )
+
+        connection.execute(
+            text("""
+                DELETE FROM MediaGenres
+                WHERE MediaID = :media_id
+            """),
+            {"media_id": media_id},
+        )
+
+        connection.execute(
+            text("""
+                DELETE FROM Media
+                WHERE MediaID = :media_id
+            """),
+            {"media_id": media_id},
+        )
+
+
 def restore_user_media(
     engine: Engine,
     user_id: int,
@@ -980,3 +1275,4 @@ def remove_media_creator(engine: Engine, media_id: int, creator_id: int, role: s
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+

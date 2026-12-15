@@ -423,6 +423,8 @@ Connects users to media items and stores personal tracking information.
 | `DateStarted` | TEXT | NULL | Date started |
 | `DateFinished` | TEXT | NULL | Date finished |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
+| `DeletedAt` | TEXT | NULL | Timestamp when the personal entry was soft-deleted |
+| `IsArchived` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Archive flag, independent of soft deletion |
 
 **Primary key:** `(UserID, MediaID)`
 
@@ -466,11 +468,19 @@ global media type.
 - A user can wishlist an item without marking it as Planned.
 - Progress information is stored through custom attribute values rather than media-specific columns.
 
+### Archiving
+
+Archiving is a separate state from soft deletion. Setting `IsArchived` to `1` hides the personal entry from the normal Library view and makes it available in the user's Archives view. Setting it back to `0` restores the entry to the normal Library view.
+
+Archiving affects only the user's `UserMedia` entry. It does not modify the shared `Media` record or another user's entry.
+
+`IsArchived` and `IsDeleted` are independent flags. An archived entry can subsequently be soft-deleted. Restoring that entry from Recently Deleted clears its deletion state but preserves its archive state.
+
 ### Soft deletion
 
-Soft-deleting a personal entry hides it from normal personal catalog views.
+Soft-deleting a personal entry hides it from normal personal catalog views and records the deletion timestamp in `DeletedAt`.
 
-It does not delete the shared media record or other users' entries.
+It does not delete the shared media record or other users' entries. Soft deletion is independent of archiving.
 
 ## 7.2 UserMediaAttributeValues
 
@@ -895,6 +905,7 @@ Initial candidates:
 | UserMedia              | Media ID                   |
 | UserMedia              | User ID and Status         |
 | UserMedia              | Active wishlisted entries  |
+| UserMedia              | Active archived entries    |
 | UserMediaAttributeValues | AttributeID              |
 | CollectionMedia        | Media ID                   |
 

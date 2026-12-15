@@ -1,3 +1,5 @@
+-- 01_create_tables.sql
+
 -- ============================================================
 -- MeDBia - Core Tables
 -- ============================================================
@@ -460,6 +462,9 @@ CREATE TABLE UserMedia
     
     IsDeleted INTEGER NOT NULL DEFAULT 0
         CHECK (IsDeleted IN (0, 1)),
+    DeletedAt TEXT,
+    IsArchived INTEGER NOT NULL DEFAULT 0
+        CHECK (IsArchived IN (0, 1)),
     PRIMARY KEY (UserID, MediaID),
     FOREIGN KEY (UserID) REFERENCES Users (UserID) ON DELETE RESTRICT,
     FOREIGN KEY (MediaID) REFERENCES Media (MediaID) ON DELETE RESTRICT,
@@ -479,6 +484,11 @@ CREATE INDEX IX_UserMedia_User_Status
 CREATE INDEX IX_UserMedia_Active_Wishlist
     ON UserMedia (UserID)
     WHERE ((IsWishlisted = 1) AND (IsDeleted = 0));
+
+
+CREATE INDEX IX_UserMedia_Active_Archived
+    ON UserMedia (UserID)
+    WHERE ((IsArchived = 1) AND (IsDeleted = 0));
 
 
 -- ============================================================
@@ -669,6 +679,7 @@ CREATE TABLE MediaTypeAttributes
     FOREIGN KEY (MediaTypeID) REFERENCES MediaTypes (MediaTypeID) ON DELETE RESTRICT,
     CHECK (BaseAttributeID IS NULL OR SourceAttributeID IS NULL)
 );
+
 CREATE UNIQUE INDEX UX_MediaTypeAttributes_Active_Name
     ON MediaTypeAttributes (MediaTypeID, Name)
     WHERE IsDeleted = 0;

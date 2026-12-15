@@ -9,8 +9,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QInputDialog,
     QLabel,
-    QListWidget,
-    QListWidgetItem,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -18,7 +16,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QVBoxLayout,
     QMenu,
-    QLineEdit
+    QLineEdit,
 )
 
 from medbia.services.collection_service import (
@@ -36,20 +34,38 @@ from medbia.services.collection_service import (
 from medbia.services.media_service import (
     MediaRecord,
     get_user_media,
+    get_media_details,
+    get_media_creators,
+    update_user_media,
+    get_media_genres,
+    update_media_genres,
     get_user_media_notes,
     update_user_media_notes,
+    update_user_media_rating,
+    update_media_wishlist,
 )
 
-from medbia.ui.dialogs.media_notes_dialog import MediaNotesDialog
+from medbia.services.media_attribute_value_service import (
+    get_media_attribute_values,
+    set_media_attribute_value,
+    delete_media_attribute_value,
+)
+
+from medbia.services.genre_service import get_genres
+
+from medbia.ui.dialogs.edit_media_dialog import EditMediaDialog
+from medbia.ui.dialogs.media_details_dialog import MediaDetailsDialog
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.widgets.checkable_list_widget import CheckableListWidget
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
+
 class SortableTableWidgetItem(QTableWidgetItem):
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
-        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        self_value  = self.data(Qt.ItemDataRole.UserRole + 1)
         other_value = other.data(Qt.ItemDataRole.UserRole + 1)
 
         return self_value < other_value
@@ -61,7 +77,7 @@ class CollectionsPage(BasePage):
         super().__init__()
 
         self.engine: Engine = engine
-        self.user_id: int = user_id
+        self.user_id: int   = user_id
 
         # --------------------------------
 
@@ -82,9 +98,7 @@ class CollectionsPage(BasePage):
         self.delete_button.clicked.connect(self.delete_selected_collection)
 
         header_layout.addWidget(title)
-
         header_layout.addStretch()
-
         header_layout.addWidget(self.delete_button)
         header_layout.addWidget(self.edit_button)
         header_layout.addWidget(self.add_button)
@@ -101,6 +115,7 @@ class CollectionsPage(BasePage):
         self.collection_search: QLineEdit = QLineEdit()
         self.collection_search.setPlaceholderText("Search collections...")
         self.collection_search.textChanged.connect(self.apply_collection_search)
+
         self.layout.addWidget(self.collection_search)
 
         self.collection_table: QTableWidget = QTableWidget()
@@ -170,6 +185,10 @@ class CollectionsPage(BasePage):
         self.add_media_button.setEnabled(False)
         self.add_media_button.clicked.connect(self.open_add_media_dialog)
 
+        self.edit_media_button: QPushButton = QPushButton("Edit Details")
+        self.edit_media_button.setEnabled(False)
+        self.edit_media_button.clicked.connect(self.open_edit_media_dialog)
+
         self.remove_media_button: QPushButton = QPushButton("Remove Media")
         self.remove_media_button.setEnabled(False)
         self.remove_media_button.clicked.connect(self.remove_selected_media)
@@ -177,13 +196,17 @@ class CollectionsPage(BasePage):
         media_header_layout.addWidget(media_label)
         media_header_layout.addStretch()
         media_header_layout.addWidget(self.remove_media_button)
+        media_header_layout.addWidget(self.edit_media_button)
         media_header_layout.addWidget(self.add_media_button)
 
         self.layout.addLayout(media_header_layout)
 
         self.media_search: QLineEdit = QLineEdit()
-        self.media_search.setPlaceholderText("Search items in this collection...")
+        self.media_search.setPlaceholderText(
+            "Search items in this collection..."
+        )
         self.media_search.textChanged.connect(self.apply_media_search)
+
         self.layout.addWidget(self.media_search)
 
         # --------------------------------
@@ -217,7 +240,7 @@ class CollectionsPage(BasePage):
         )
 
         self.media_table.cellDoubleClicked.connect(
-            self.open_media_notes_dialog
+            self.open_media_details_dialog
         )
 
         self.media_table.setContextMenuPolicy(
@@ -259,7 +282,7 @@ class CollectionsPage(BasePage):
 
         # --------------------------------
 
-        self.collections: list[CollectionRecord] = []
+        self.collections: list[CollectionRecord]           = []
         self.collection_media: list[CollectionMediaRecord] = []
 
         self.load_collections()
@@ -280,12 +303,11 @@ class CollectionsPage(BasePage):
         search_text: str = self.collection_search.text().strip().casefold()
 
         selected_collection_id: int | None = None
-        selected_row: int = self.collection_table.currentRow()
+        selected_row: int                  = self.collection_table.currentRow()
 
         if (selected_row >= 0):
-            selected_item: QTableWidgetItem | None = self.collection_table.item(
-                selected_row,
-                0,
+            selected_item: QTableWidgetItem | None = (
+                self.collection_table.item(selected_row, 0)
             )
 
             if (selected_item is not None):
@@ -306,14 +328,14 @@ class CollectionsPage(BasePage):
 
         if (selected_collection_id is not None):
             for row_index in range(self.collection_table.rowCount()):
-                item: QTableWidgetItem | None = self.collection_table.item(
-                    row_index,
-                    0,
+                item: QTableWidgetItem | None = (
+                    self.collection_table.item(row_index, 0)
                 )
 
                 if (
                     item is not None
-                    and item.data(Qt.ItemDataRole.UserRole) == selected_collection_id
+                    and item.data(Qt.ItemDataRole.UserRole)
+                    == selected_collection_id
                 ):
                     self.collection_table.selectRow(row_index)
                     break
@@ -337,7 +359,10 @@ class CollectionsPage(BasePage):
 
             for column_index, value in enumerate(values):
                 item: SortableTableWidgetItem = SortableTableWidgetItem(value)
-                item.setData(Qt.ItemDataRole.UserRole + 1, value.casefold())
+                item.setData(
+                    Qt.ItemDataRole.UserRole + 1,
+                    value.casefold(),
+                )
 
                 self.collection_table.setItem(
                     row_index,
@@ -370,9 +395,8 @@ class CollectionsPage(BasePage):
             self.update_selection_buttons()
             return
 
-        name_item: QTableWidgetItem | None = self.collection_table.item(
-            selected_row,
-            0,
+        name_item: QTableWidgetItem | None = (
+            self.collection_table.item(selected_row, 0)
         )
 
         if (name_item is None):
@@ -405,7 +429,8 @@ class CollectionsPage(BasePage):
                 or search_text in record["status"].casefold()
                 or (
                     record["rating"] is not None
-                    and search_text in f'{record["rating"]:g}/10'.casefold()
+                    and search_text
+                    in f'{record["rating"]:g}/10'.casefold()
                 )
             )
         ]
@@ -448,16 +473,21 @@ class CollectionsPage(BasePage):
                         if (value.isdigit())
                         else -1
                     )
+
                 elif (column_index == 5):
                     sort_value = (
                         float(record["rating"])
                         if (record["rating"] is not None)
                         else -1.0
                     )
+
                 else:
                     sort_value = value.casefold()
 
-                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
+                item.setData(
+                    Qt.ItemDataRole.UserRole + 1,
+                    sort_value,
+                )
 
                 self.media_table.setItem(
                     row_index,
@@ -473,6 +503,7 @@ class CollectionsPage(BasePage):
 
         self.media_table.setSortingEnabled(True)
         self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+
         self.update_media_selection_buttons()
 
     # --------------------------------
@@ -494,11 +525,14 @@ class CollectionsPage(BasePage):
         )
 
         self.remove_media_button.setEnabled(has_selection)
+        self.edit_media_button.setEnabled(has_selection)
 
     # --------------------------------
 
     def open_collection_context_menu(self, position: QPoint) -> None:
-        item: QTableWidgetItem | None = self.collection_table.itemAt(position)
+        item: QTableWidgetItem | None = (
+            self.collection_table.itemAt(position)
+        )
 
         if (item is None):
             return
@@ -507,7 +541,7 @@ class CollectionsPage(BasePage):
 
         menu: QMenu = QMenu(self)
 
-        edit_action = menu.addAction("Edit Collection")
+        edit_action   = menu.addAction("Edit Collection")
         delete_action = menu.addAction("Delete Collection")
 
         selected_action = menu.exec(
@@ -532,35 +566,55 @@ class CollectionsPage(BasePage):
 
         menu: QMenu = QMenu(self)
 
-        notes_action = menu.addAction("View/Edit Notes")
+        edit_action    = menu.addAction("Open Edit Details")
+        details_action = menu.addAction("View Details")
+
+        menu.addSeparator()
+
         remove_action = menu.addAction("Remove from Collection")
 
         selected_action = menu.exec(
             self.media_table.viewport().mapToGlobal(position)
         )
 
-        if (selected_action == notes_action):
-            self.open_media_notes_dialog(item.row(), item.column())
+        if (selected_action == edit_action):
+            self.open_edit_media_dialog()
+
+        elif (selected_action == details_action):
+            self.open_media_details_dialog(item.row(), item.column())
 
         elif (selected_action == remove_action):
             self.remove_selected_media()
 
     # --------------------------------
 
-    def open_media_notes_dialog(
-        self,
-        row: int,
-        _column: int,
-    ) -> None:
+    def show_media_details_dialog(self, row: int) -> bool:
         title_item: QTableWidgetItem | None = self.media_table.item(row, 0)
 
         if (title_item is None):
-            return
+            return False
+
+        self.media_table.selectRow(row)
 
         media_id: int = title_item.data(Qt.ItemDataRole.UserRole)
-        media_title: str = title_item.text()
 
         try:
+            details = get_media_details(
+                self.engine,
+                self.user_id,
+                media_id,
+            )
+
+            if (details is None):
+                QMessageBox.warning(
+                    self,
+                    "Media Not Found",
+                    "This media entry could not be found in your library.",
+                )
+
+                self.load_selected_collection_media()
+                return False
+
             notes: str | None = get_user_media_notes(
                 self.engine,
                 self.user_id,
@@ -575,15 +629,251 @@ class CollectionsPage(BasePage):
                 )
 
                 self.load_selected_collection_media()
-                return
+                return False
 
-            dialog: MediaNotesDialog = MediaNotesDialog(
-                media_title,
+            creators = get_media_creators(
+                self.engine,
+                media_id,
+            )
+
+            genre_ids: list[int] = get_media_genres(
+                self.engine,
+                media_id,
+            )
+
+            available_genres = get_genres(self.engine)
+
+            genre_names: dict[int, str] = {
+                genre["genre_id"]: genre["name"]
+                for genre in available_genres
+            }
+
+            selected_genres: list[str] = [
+                genre_names[genre_id]
+                for genre_id in genre_ids
+                if (genre_id in genre_names)
+            ]
+
+            attributes = get_media_attribute_values(
+                self.engine,
+                self.user_id,
+                media_id,
+            )
+
+            user_media: MediaRecord | None = next(
+                (
+                    record
+                    for record in get_user_media(
+                    self.engine,
+                    self.user_id,
+                )
+                    if (record["media_id"] == media_id)
+                ),
+                None,
+            )
+
+            if (user_media is None):
+                QMessageBox.warning(
+                    self,
+                    "Media Not Found",
+                    "This media entry could not be found in your library.",
+                )
+
+                self.load_selected_collection_media()
+                return False
+
+            dialog: MediaDetailsDialog = MediaDetailsDialog(
+                details,
+                creators,
+                selected_genres,
+                attributes,
+                user_media["rating"],
+                user_media["is_wishlisted"],
                 notes,
             )
 
-            if (dialog.exec() != QDialog.DialogCode.Accepted):
-                return
+            dialog.setParent(self, Qt.WindowType.Dialog)
+
+            return (dialog.exec() == QDialog.DialogCode.Accepted)
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Open Media Details",
+                f"An error occurred while loading media details:\n\n{error}",
+            )
+
+            return False
+
+    # --------------------------------
+
+    def open_media_details_dialog(
+        self,
+        row: int,
+        _column: int,
+    ) -> None:
+        self.show_media_details_dialog(row)
+
+    # --------------------------------
+
+    def open_edit_media_dialog(self) -> None:
+        selected_row: int = self.media_table.currentRow()
+
+        if (selected_row < 0):
+            return
+
+        title_item: QTableWidgetItem | None = (
+            self.media_table.item(selected_row, 0)
+        )
+
+        if (title_item is None):
+            return
+
+        media_id: int = title_item.data(Qt.ItemDataRole.UserRole)
+
+        # --------------------------------
+        # Load Existing Media
+
+        details = get_media_details(
+            self.engine,
+            self.user_id,
+            media_id,
+        )
+
+        if (details is None):
+            QMessageBox.warning(
+                self,
+                "Media Not Found",
+                "The selected media could not be found.",
+            )
+            self.load_selected_collection_media()
+            return
+
+        notes: str | None = get_user_media_notes(
+            self.engine,
+            self.user_id,
+            media_id,
+        )
+
+        if (notes is None):
+            QMessageBox.warning(
+                self,
+                "Media Not Found",
+                "The selected media entry could not be found.",
+            )
+            self.load_selected_collection_media()
+            return
+
+        creators: list[tuple[str, str]] = [
+            (creator["name"], creator["role"])
+            for creator in get_media_creators(self.engine, media_id)
+        ]
+
+        user_media: MediaRecord | None = next(
+            (
+                record
+                for record in get_user_media(self.engine, self.user_id)
+                if (record["media_id"] == media_id)
+            ),
+            None,
+        )
+
+        if (user_media is None):
+            QMessageBox.warning(
+                self,
+                "Media Not Found",
+                "The selected media entry could not be found.",
+            )
+            return
+
+        rating: float | None = user_media["rating"]
+        is_wishlisted: bool  = user_media["is_wishlisted"]
+
+        # --------------------------------
+        # Create Edit Dialog
+
+        dialog: EditMediaDialog = EditMediaDialog(
+            self.engine,
+            self.user_id,
+            details["title"],
+            details["media_type_id"],
+            creators,
+            details["release_date"],
+            details["status"],
+            rating,
+        )
+
+        dialog.set_notes(notes)
+
+        dialog.wishlist_input.setText("On Wishlist")
+        dialog.wishlist_input.setChecked(is_wishlisted)
+
+        # --------------------------------
+        # Load Genres and Attributes
+
+        dialog.load_genres(get_genres(self.engine))
+
+        selected_genre_ids: list[int] = get_media_genres(
+            self.engine,
+            media_id,
+        )
+
+        dialog.set_selected_genre_ids(selected_genre_ids)
+
+        existing_attribute_values = get_media_attribute_values(
+            self.engine,
+            self.user_id,
+            media_id,
+        )
+
+        dialog.set_attribute_values(
+            {
+                attribute["attribute_id"]: attribute["value"]
+                for attribute in existing_attribute_values
+            }
+        )
+
+        # --------------------------------
+        # Details Navigation
+
+        def open_details_from_edit() -> None:
+            self.show_media_details_dialog(selected_row)
+
+        dialog.notes_button.clicked.connect(open_details_from_edit)
+
+        # --------------------------------
+        # Open Edit Dialog
+
+        result: int = dialog.exec()
+
+        if (result != QDialog.DialogCode.Accepted):
+            return
+
+        # --------------------------------
+        # Save Changes
+
+        try:
+            update_user_media(
+                self.engine,
+                self.user_id,
+                media_id,
+                dialog.title_input.text().strip(),
+                dialog.get_selected_media_type_id(),
+                dialog.get_creator_assignments(),
+                (
+                    dialog.release_date_input.date().toString("yyyy-MM-dd")
+                    if (dialog.has_release_date.isChecked())
+                    else ""
+                ),
+                dialog.status_input.currentText(),
+            )
+
+            update_media_wishlist(
+                self.engine,
+                self.user_id,
+                media_id,
+                dialog.wishlist_input.isChecked(),
+            )
 
             update_user_media_notes(
                 self.engine,
@@ -592,13 +882,43 @@ class CollectionsPage(BasePage):
                 dialog.get_notes(),
             )
 
+            for attribute_id, value in dialog.get_attribute_values().items():
+                if (value is None or value == ""):
+                    delete_media_attribute_value(
+                        self.engine,
+                        self.user_id,
+                        media_id,
+                        attribute_id,
+                    )
+                else:
+                    set_media_attribute_value(
+                        self.engine,
+                        self.user_id,
+                        media_id,
+                        attribute_id,
+                        value,
+                    )
+
+            update_user_media_rating(
+                self.engine,
+                self.user_id,
+                media_id,
+                dialog.get_rating(),
+            )
+
+            update_media_genres(
+                self.engine,
+                media_id,
+                dialog.get_selected_genre_ids(),
+            )
+
             self.load_selected_collection_media()
 
         except Exception as error:
             QMessageBox.critical(
                 self,
-                "Unable to Update Notes",
-                f"An error occurred while updating the notes:\n\n{error}",
+                "Unable to Update Media",
+                f"An error occurred while updating media:\n\n{error}",
             )
 
     # --------------------------------
@@ -663,14 +983,12 @@ class CollectionsPage(BasePage):
         if (selected_row < 0):
             return
 
-        name_item: QTableWidgetItem | None = self.collection_table.item(
-            selected_row,
-            0,
+        name_item: QTableWidgetItem | None = (
+            self.collection_table.item(selected_row, 0)
         )
 
-        description_item: QTableWidgetItem | None = self.collection_table.item(
-            selected_row,
-            1,
+        description_item: QTableWidgetItem | None = (
+            self.collection_table.item(selected_row, 1)
         )
 
         if (name_item is None):
@@ -748,21 +1066,20 @@ class CollectionsPage(BasePage):
         if (selected_row < 0):
             return
 
-        name_item: QTableWidgetItem | None = self.collection_table.item(
-            selected_row,
-            0,
+        name_item: QTableWidgetItem | None = (
+            self.collection_table.item(selected_row, 0)
         )
 
         if (name_item is None):
             return
 
-        collection_id: int = name_item.data(Qt.ItemDataRole.UserRole)
+        collection_id: int   = name_item.data(Qt.ItemDataRole.UserRole)
         collection_name: str = name_item.text()
 
         confirmation: QMessageBox.StandardButton = QMessageBox.question(
             self,
             "Delete Collection",
-            f"Are you sure you want to delete \"{collection_name}\"?",
+            f'Are you sure you want to delete "{collection_name}"?',
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -794,9 +1111,8 @@ class CollectionsPage(BasePage):
         if (selected_row < 0):
             return
 
-        name_item: QTableWidgetItem | None = self.collection_table.item(
-            selected_row,
-            0,
+        name_item: QTableWidgetItem | None = (
+            self.collection_table.item(selected_row, 0)
         )
 
         if (name_item is None):
@@ -829,7 +1145,7 @@ class CollectionsPage(BasePage):
 
         dialog_layout: QVBoxLayout = QVBoxLayout(dialog)
 
-        media_list: QListWidget = QListWidget()
+        media_list: CheckableListWidget = CheckableListWidget()
 
         for record in available_media:
             display_text: str = (
@@ -842,16 +1158,10 @@ class CollectionsPage(BasePage):
             if (record["creators"]):
                 display_text += f' — {record["creators"]}'
 
-            item: QListWidgetItem = QListWidgetItem(display_text)
-
-            item.setData(
-                Qt.ItemDataRole.UserRole,
+            media_list.add_checkable_item(
+                display_text,
                 record["media_id"],
             )
-
-            item.setCheckState(Qt.CheckState.Unchecked)
-
-            media_list.addItem(item)
 
         dialog_layout.addWidget(media_list)
 
@@ -873,17 +1183,7 @@ class CollectionsPage(BasePage):
         if (dialog.exec() != QDialog.DialogCode.Accepted):
             return
 
-        selected_media_ids: list[int] = []
-
-        for index in range(media_list.count()):
-            item: QListWidgetItem | None = media_list.item(index)
-
-            if (
-                item is not None
-                and item.checkState() == Qt.CheckState.Checked
-            ):
-                media_id: int = item.data(Qt.ItemDataRole.UserRole)
-                selected_media_ids.append(media_id)
+        selected_media_ids: list[int] = media_list.get_checked_data()
 
         if (not selected_media_ids):
             return
@@ -912,7 +1212,7 @@ class CollectionsPage(BasePage):
 
     def remove_selected_media(self) -> None:
         collection_row: int = self.collection_table.currentRow()
-        media_row: int = self.media_table.currentRow()
+        media_row: int      = self.media_table.currentRow()
 
         if (collection_row < 0 or media_row < 0):
             return
@@ -965,6 +1265,5 @@ class CollectionsPage(BasePage):
                 "Unable to Remove Media",
                 f"An error occurred while removing media:\n\n{error}",
             )
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

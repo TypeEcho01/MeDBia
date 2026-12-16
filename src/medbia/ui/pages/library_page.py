@@ -49,6 +49,7 @@ from medbia.ui.dialogs.manage_media_creators_dialog import ManageMediaCreatorsDi
 from medbia.ui.dialogs.media_details_dialog import MediaDetailsDialog
 
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -73,56 +74,64 @@ class LibraryPage(BasePage):
 
         # --------------------------------
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-
-        title: QLabel = QLabel("Library")
-        title.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        add_button: QPushButton = QPushButton("Add Media")
+        add_button: QPushButton = self.create_action_button(
+            "Add Media",
+            primary = True,
+        )
         add_button.clicked.connect(self.open_add_media_dialog)
 
-        self.edit_media_button: QPushButton = QPushButton("Edit Media")
+        self.edit_media_button: QPushButton = self.create_action_button(
+            "Edit Media",
+        )
         self.edit_media_button.setEnabled(False)
         self.edit_media_button.clicked.connect(self.open_edit_media_dialog)
 
-        self.delete_media_button: QPushButton = QPushButton("Delete Media")
+        self.delete_media_button: QPushButton = self.create_action_button(
+            "Delete Media",
+        )
         self.delete_media_button.setEnabled(False)
         self.delete_media_button.clicked.connect(self.delete_selected_media)
 
-        self.archive_media_button: QPushButton = QPushButton("Archive Media")
+        self.archive_media_button: QPushButton = self.create_action_button(
+            "Archive Media",
+        )
         self.archive_media_button.setEnabled(False)
         self.archive_media_button.clicked.connect(self.archive_selected_media)
 
-        self.manage_creators_button: QPushButton = QPushButton("Manage Creators")
+        self.manage_creators_button: QPushButton = self.create_action_button(
+            "Manage Creators",
+        )
         self.manage_creators_button.setEnabled(False)
         self.manage_creators_button.clicked.connect(
             self.open_manage_creators_dialog
         )
 
-        self.wishlist_button: QPushButton = QPushButton("Add to Wishlist")
+        self.wishlist_button: QPushButton = self.create_action_button(
+            "Add to Wishlist",
+        )
         self.wishlist_button.setEnabled(False)
         self.wishlist_button.clicked.connect(self.toggle_selected_wishlist)
 
-        header_layout.addWidget(title)
-
-        header_layout.addStretch()
-
-        header_layout.addWidget(self.wishlist_button)
-        header_layout.addWidget(self.manage_creators_button)
-        header_layout.addWidget(self.delete_media_button)
-        header_layout.addWidget(self.archive_media_button)
-        header_layout.addWidget(self.edit_media_button)
-        header_layout.addWidget(add_button)
-
-        self.layout.addLayout(header_layout)
+        self.add_page_header(
+            "Library",
+            [
+                self.wishlist_button,
+                self.manage_creators_button,
+                self.delete_media_button,
+                self.archive_media_button,
+                self.edit_media_button,
+                add_button,
+            ],
+        )
 
         # --------------------------------
 
         filter_layout: QHBoxLayout = QHBoxLayout()
 
-        self.search_input: QLineEdit = QLineEdit()
+        self.search_input: QLineEdit = self.create_search_input(
+            "Search media...",
+        )
         self.search_input.textChanged.connect(self.filter_media)
-        self.search_input.setPlaceholderText("Search media...")
 
         self.type_filter: QComboBox = QComboBox()
         self.type_filter.addItems([
@@ -153,6 +162,10 @@ class LibraryPage(BasePage):
         ])
         self.wishlist_filter.currentTextChanged.connect(self.filter_media)
 
+        self.type_filter.setStyleSheet(Theme.input_style())
+        self.status_filter.setStyleSheet(Theme.input_style())
+        self.wishlist_filter.setStyleSheet(Theme.input_style())
+
         filter_layout.addWidget(self.search_input, 1)
         filter_layout.addWidget(self.type_filter)
         filter_layout.addWidget(self.status_filter)
@@ -162,10 +175,7 @@ class LibraryPage(BasePage):
 
         # --------------------------------
 
-        self.media_table: QTableWidget = QTableWidget()
-
-        self.media_table.setColumnCount(8)
-        self.media_table.setHorizontalHeaderLabels([
+        self.media_table: QTableWidget = self.create_table([
             "Title",
             "Type",
             "Creators",
@@ -175,18 +185,6 @@ class LibraryPage(BasePage):
             "Rating",
             "Wishlist",
         ])
-
-        self.media_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.media_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.media_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
 
         self.media_table.itemSelectionChanged.connect(
             self.update_selection_buttons
@@ -203,8 +201,6 @@ class LibraryPage(BasePage):
         self.media_table.customContextMenuRequested.connect(
             self.open_media_context_menu
         )
-
-        self.media_table.verticalHeader().setVisible(False)
 
         header: QHeaderView = self.media_table.horizontalHeader()
         header.setSectionsClickable(True)
@@ -229,9 +225,6 @@ class LibraryPage(BasePage):
         self.media_table.setColumnWidth(6, 80)
         self.media_table.setColumnWidth(7, 90)
 
-        self.media_table.verticalHeader().setDefaultSectionSize(36)
-
-        header.setMinimumHeight(36)
         header.setDefaultAlignment(
             Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
@@ -509,7 +502,7 @@ class LibraryPage(BasePage):
             "Archive Media",
             (
                 f'Are you sure you want to archive "{media_title}"?'
-                "\n\nYou can restore it later from Archived Items."
+                "\n\nYou can restore it later from Archives."
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
@@ -573,6 +566,7 @@ class LibraryPage(BasePage):
                     else ""
                 ),
                 dialog.status_input.currentText(),
+                rating = dialog.rating_input.currentData(),
             )
 
             update_media_wishlist(
@@ -707,10 +701,6 @@ class LibraryPage(BasePage):
         dialog.wishlist_input.setText("On Wishlist")
         dialog.wishlist_input.setChecked(is_wishlisted)
 
-        dialog.notes_button.clicked.connect(
-            lambda: self.open_media_details_dialog(selected_row, 0)
-        )
-
         dialog.load_genres(get_genres(self.engine))
 
         selected_genre_ids: list[int] = get_media_genres(
@@ -731,6 +721,39 @@ class LibraryPage(BasePage):
                 attribute["attribute_id"]: attribute["value"]
                 for attribute in existing_attribute_values
             }
+        )
+
+        # --------------------------------
+        # Details Navigation
+
+        detail_creators = get_media_creators(
+            self.engine,
+            media_id,
+        )
+
+        available_genres = get_genres(self.engine)
+
+        genre_names: dict[int, str] = {
+            genre["genre_id"]: genre["name"]
+            for genre in available_genres
+        }
+
+        selected_genres: list[str] = [
+            genre_names[genre_id]
+            for genre_id in selected_genre_ids
+            if (genre_id in genre_names)
+        ]
+
+        dialog.notes_button.clicked.connect(
+            lambda: dialog.show_details(
+                details,
+                detail_creators,
+                selected_genres,
+                existing_attribute_values,
+                rating,
+                is_wishlisted,
+                notes,
+            )
         )
 
         if (dialog.exec() != QDialog.DialogCode.Accepted):

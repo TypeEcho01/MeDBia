@@ -51,6 +51,15 @@ def _validate_name(name: str) -> str:
 
 # --------------------------------
 
+def _validate_is_public(is_public: bool) -> bool:
+    if (not isinstance(is_public, bool)):
+        raise ValueError("is_public must be a boolean.")
+
+    return is_public
+
+
+# --------------------------------
+
 def _row_to_media_type(row) -> MediaTypeRecord:
     return {
         "media_type_id": row.media_type_id,
@@ -66,6 +75,9 @@ def _row_to_media_type(row) -> MediaTypeRecord:
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
+
+# --------------------------------
+
 def get_available_media_types(
     engine: Engine,
     user_id: int,
@@ -73,15 +85,20 @@ def get_available_media_types(
     """
     Returns the active media types available for a user's personal catalog.
 
-    Global defaults customized by the user are replaced by their
-    customized copies. Other users' private types are never returned.
+    Includes:
+    - Global defaults not replaced by the user's customization.
+    - All active media types owned by the user.
+    - Public media types owned by other users.
+
+    Other users' private types are never returned.
     """
 
     with engine.connect() as connection:
         _validate_user(connection, user_id)
 
         result = connection.execute(
-            text("""
+            text(
+                """
                 SELECT
                     MT.MediaTypeID AS media_type_id,
                     MT.UserID AS user_id,
@@ -108,9 +125,16 @@ def get_available_media_types(
                                 AND Custom.IsDeleted = 0
                           )
                       )
+                      OR
+                      (
+                          MT.UserID IS NOT NULL
+                          AND MT.UserID != :user_id
+                          AND MT.IsPublic = 1
+                      )
                   )
                 ORDER BY MT.Name COLLATE NOCASE
-            """).columns(
+            """
+                ).columns(
                 media_type_id = Integer,
                 user_id = Integer,
                 base_media_type_id = Integer,
@@ -195,7 +219,8 @@ def get_media_type(
     user_id: int,
 ) -> MediaTypeRecord | None:
     """
-    Retrieves a global type or a type owned by the specified user.
+    Retrieves an active global default, an owned media type,
+    or another user's public media type.
     """
 
     with engine.connect() as connection:
@@ -215,7 +240,12 @@ def get_media_type(
                 FROM MediaTypes
                 WHERE MediaTypeID = :media_type_id
                   AND IsDeleted = 0
-                  AND (UserID IS NULL OR UserID = :user_id)
+                  AND
+                  (
+                      UserID IS NULL
+                      OR UserID = :user_id
+                      OR IsPublic = 1
+                  )
             """).columns(
                 media_type_id = Integer,
                 user_id = Integer,
@@ -254,6 +284,7 @@ def create_media_type(
     """
 
     name = _validate_name(name)
+    is_public = _validate_is_public(is_public)
 
     with engine.begin() as connection:
         _validate_user(connection, user_id)
@@ -360,8 +391,7 @@ def customize_default_media_type(
             else base_media_type["Description"]
         )
 
-        if (not isinstance(is_public, bool)):
-            raise ValueError("is_public must be a boolean.")
+        is_public = _validate_is_public(is_public)
 
         # ------------------------------------------------------------
         # Create the customized media type.
@@ -436,6 +466,167 @@ def customize_default_media_type(
         return new_media_type_id
 
 
+# --------------------------------
+
+def copy_public_media_type(
+    engine: Engine,
+    user_id: int,
+    source_media_type_id: int,
+    name: str,
+    description: str | None = None,
+) -> int:
+    """
+    Creates a private copy of another user's active public media type.
+
+    The copy is independently owned by the requesting user. Source and
+    original lineage information is retained for the media type and
+    its attributes.
+
+    If description is None, the source description is preserved.
+
+    Returns the new MediaTypeID.
+    """
+
+    name = _validate_name(name)
+
+    with engine.begin() as connection:
+        _validate_user(connection, user_id)
+
+        source = connection.execute(
+            text(
+                """
+                SELECT
+                    MT.MediaTypeID,
+                    MT.UserID,
+                    MT.Name,
+                    MT.Description,
+                    MT.IsPublic,
+                    MT.IsDeleted,
+                    U.Username AS SourceUserName
+                FROM MediaTypes AS MT
+                INNER JOIN Users AS U
+                    ON U.UserID = MT.UserID
+                WHERE MT.MediaTypeID = :source_media_type_id
+            """
+                ),
+            {"source_media_type_id": source_media_type_id},
+        ).mappings().one_or_none()
+
+        if (source is None):
+            raise ValueError("The source media type does not exist.")
+
+        if (source["IsDeleted"]):
+            raise ValueError("The source media type is deleted.")
+
+        if (source["UserID"] == user_id):
+            raise ValueError("You cannot copy your own media type.")
+
+        if (not source["IsPublic"]):
+            raise ValueError("Only public media types can be copied.")
+
+        copied_description = (
+            source["Description"]
+            if description is None
+            else description.strip() or None
+        )
+
+        # ------------------------------------------------------------
+        # Create the independent media type.
+        # ------------------------------------------------------------
+
+        result = connection.execute(
+            text(
+                """
+                INSERT INTO MediaTypes
+                (
+                    UserID,
+                    SourceMediaTypeID,
+                    SourceUserID,
+                    SourceUserName,
+                    SourceMediaTypeName,
+                    Name,
+                    Description,
+                    IsPublic,
+                    CreatedAt
+                )
+                VALUES
+                (
+                    :user_id,
+                    :source_media_type_id,
+                    :source_user_id,
+                    :source_user_name,
+                    :source_media_type_name,
+                    :name,
+                    :description,
+                    0,
+                    CURRENT_TIMESTAMP
+                )
+            """
+                ),
+            {
+                "user_id"               : user_id,
+                "source_media_type_id"  : source["MediaTypeID"],
+                "source_user_id"        : source["UserID"],
+                "source_user_name"      : source["SourceUserName"],
+                "source_media_type_name": source["Name"],
+                "name"                  : name,
+                "description"           : copied_description,
+            },
+        )
+
+        new_media_type_id: int = int(result.lastrowid)
+
+        # ------------------------------------------------------------
+        # Copy active attributes and preserve their lineage.
+        # ------------------------------------------------------------
+
+        connection.execute(
+            text(
+                """
+                INSERT INTO MediaTypeAttributes
+                (
+                    MediaTypeID,
+                    BaseAttributeName,
+                    SourceAttributeID,
+                    OriginalAttributeID,
+                    OriginalAttributeName,
+                    SourceUserID,
+                    SourceUserName,
+                    Name,
+                    Description,
+                    DataType,
+                    IsRequired,
+                    DisplayOrder
+                )
+                SELECT
+                    :new_media_type_id,
+                    BaseAttributeName,
+                    AttributeID,
+                    COALESCE(OriginalAttributeID, AttributeID),
+                    COALESCE(OriginalAttributeName, Name),
+                    :source_user_id,
+                    :source_user_name,
+                    Name,
+                    Description,
+                    DataType,
+                    IsRequired,
+                    DisplayOrder
+                FROM MediaTypeAttributes
+                WHERE MediaTypeID = :source_media_type_id
+                  AND IsDeleted = 0
+            """
+                ),
+            {
+                "new_media_type_id"   : new_media_type_id,
+                "source_media_type_id": source_media_type_id,
+                "source_user_id"      : source["UserID"],
+                "source_user_name"    : source["SourceUserName"],
+            },
+        )
+
+        return new_media_type_id
+
+
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 def update_media_type(
@@ -453,6 +644,7 @@ def update_media_type(
     """
 
     name = _validate_name(name)
+    is_public = _validate_is_public(is_public)
 
     with engine.begin() as connection:
         _validate_user(connection, user_id)

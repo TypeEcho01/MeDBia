@@ -8,14 +8,9 @@ from sqlalchemy import Engine
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtWidgets import (
     QComboBox,
-    QHBoxLayout,
-    QHeaderView,
-    QLabel,
-    QLineEdit,
+    QHBoxLayout, QHeaderView,
     QMessageBox,
     QMenu,
-    QPushButton,
-    QTableWidget,
     QTableWidgetItem,
 )
 
@@ -45,15 +40,15 @@ from medbia.services.media_service import (
 )
 
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-
 class SortableTableWidgetItem(QTableWidgetItem):
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
-        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        self_value  = self.data(Qt.ItemDataRole.UserRole + 1)
         other_value = other.data(Qt.ItemDataRole.UserRole + 1)
 
         return self_value < other_value
@@ -76,26 +71,28 @@ class RecentlyDeletedPage(BasePage):
         super().__init__()
 
         self.engine: Engine = engine
-        self.user_id: int = user_id
+        self.user_id: int   = user_id
 
         # --------------------------------
 
-        self.title_label: QLabel = QLabel("Deleted Items")
-        self.title_label.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        self.restore_button: QPushButton = QPushButton("Restore Item")
+        self.restore_button = self.create_action_button(
+            "Restore Item",
+            primary = True,
+        )
         self.restore_button.setEnabled(False)
         self.restore_button.clicked.connect(self.restore_selected_item)
 
-        self.delete_button: QPushButton = QPushButton("Erase Item")
+        self.delete_button = self.create_action_button("Erase Item")
         self.delete_button.setEnabled(False)
         self.delete_button.clicked.connect(self.delete_selected_item)
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-        header_layout.addWidget(self.title_label)
-        header_layout.addStretch()
-        header_layout.addWidget(self.delete_button)
-        header_layout.addWidget(self.restore_button)
+        self.add_page_header(
+            "Recently Deleted",
+            [
+                self.delete_button,
+                self.restore_button,
+            ],
+        )
 
         # --------------------------------
 
@@ -107,42 +104,36 @@ class RecentlyDeletedPage(BasePage):
             "Genres",
             "Collections",
         ])
+        self.filter_combo.setStyleSheet(Theme.input_style())
         self.filter_combo.currentTextChanged.connect(self.load_items)
 
-        self.search_input: QLineEdit = QLineEdit()
-        self.search_input.setPlaceholderText("Search deleted items...")
+        self.search_input = self.create_search_input(
+            "Search deleted items..."
+        )
         self.search_input.textChanged.connect(self.load_items)
 
-        # filter_label: QLabel = QLabel("Type Filter:")
-
-        filter_layout: QHBoxLayout = QHBoxLayout()
-        filter_layout.addWidget(self.search_input, 1)
-        # filter_layout.addWidget(filter_label)
-        filter_layout.addWidget(self.filter_combo)
+        filter_layout = self.layout.itemAt(
+            self.layout.count() - 1
+        )
 
         # --------------------------------
 
-        self.item_table: QTableWidget = QTableWidget()
-        self.item_table.setColumnCount(4)
-        self.item_table.setHorizontalHeaderLabels([
+        filter_layout = QHBoxLayout()
+        filter_layout.addWidget(self.search_input, 1)
+        filter_layout.addWidget(self.filter_combo)
+
+        self.layout.addLayout(filter_layout)
+
+        # --------------------------------
+
+        self.item_table = self.create_table([
             "Type",
             "Name",
             "Details",
             "Date Deleted",
         ])
+
         self.item_table.setSortingEnabled(True)
-
-        self.item_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.item_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.item_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
 
         self.item_table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.Stretch
@@ -160,11 +151,9 @@ class RecentlyDeletedPage(BasePage):
             self.open_context_menu
         )
 
-        # --------------------------------
-
-        self.layout.addLayout(header_layout)
-        self.layout.addLayout(filter_layout)
         self.layout.addWidget(self.item_table)
+
+        # --------------------------------
 
         self.load_items()
 
@@ -196,10 +185,10 @@ class RecentlyDeletedPage(BasePage):
 
         for record in media:
             items.append({
-                "item_type": "Media",
-                "item_id": record["media_id"],
-                "name": record["title"],
-                "details": (
+                "item_type"   : "Media",
+                "item_id"     : record["media_id"],
+                "name"        : record["title"],
+                "details"     : (
                     f'{record["media_type"]} | '
                     f'{record["creators"]} | '
                     f'{record["year"]} | '
@@ -214,10 +203,10 @@ class RecentlyDeletedPage(BasePage):
 
         for record in creators:
             items.append({
-                "item_type": "Creator",
-                "item_id": record["creator_id"],
-                "name": record["name"],
-                "details": record["description"] or "",
+                "item_type"   : "Creator",
+                "item_id"     : record["creator_id"],
+                "name"        : record["name"],
+                "details"     : record["description"] or "",
                 "date_deleted": record["date_deleted"],
             })
 
@@ -227,10 +216,10 @@ class RecentlyDeletedPage(BasePage):
 
         for record in genres:
             items.append({
-                "item_type": "Genre",
-                "item_id": record["genre_id"],
-                "name": record["name"],
-                "details": record["description"] or "",
+                "item_type"   : "Genre",
+                "item_id"     : record["genre_id"],
+                "name"        : record["name"],
+                "details"     : record["description"] or "",
                 "date_deleted": record["date_deleted"],
             })
 
@@ -241,10 +230,10 @@ class RecentlyDeletedPage(BasePage):
 
         for record in collections:
             items.append({
-                "item_type": "Collection",
-                "item_id": record["collection_id"],
-                "name": record["name"],
-                "details": record["description"] or "",
+                "item_type"   : "Collection",
+                "item_id"     : record["collection_id"],
+                "name"        : record["name"],
+                "details"     : record["description"] or "",
                 "date_deleted": record["date_deleted"],
             })
 
@@ -259,9 +248,9 @@ class RecentlyDeletedPage(BasePage):
         search_text: str = self.search_input.text().strip().casefold()
 
         type_mapping: dict[str, str] = {
-            "Media": "Media",
-            "Creators": "Creator",
-            "Genres": "Genre",
+            "Media"      : "Media",
+            "Creators"   : "Creator",
+            "Genres"     : "Genre",
             "Collections": "Collection",
         }
 
@@ -302,11 +291,13 @@ class RecentlyDeletedPage(BasePage):
 
             for column, value in enumerate(values):
                 item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+
                 sort_value = (
                     record["date_deleted"] or ""
                     if (column == 3)
                     else value.casefold()
                 )
+
                 item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
                 self.item_table.setItem(row, column, item)
 
@@ -342,7 +333,7 @@ class RecentlyDeletedPage(BasePage):
         menu: QMenu = QMenu(self)
 
         restore_action = menu.addAction("Restore Item")
-        delete_action = menu.addAction("Erase Item")
+        delete_action  = menu.addAction("Erase Item")
 
         selected_action = menu.exec(
             self.item_table.viewport().mapToGlobal(position)
@@ -458,7 +449,7 @@ class RecentlyDeletedPage(BasePage):
             ),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
-            )
+        )
 
         if (confirmation != QMessageBox.StandardButton.Yes):
             return
@@ -492,6 +483,5 @@ class RecentlyDeletedPage(BasePage):
                 "Unable to Delete Item",
                 f"An error occurred while permanently deleting the item:\n\n{error}",
             )
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

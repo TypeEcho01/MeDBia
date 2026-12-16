@@ -525,6 +525,7 @@ def add_user_media(
     creators: list[tuple[str, str]],
     release_date: str,
     status: str,
+    rating: float | None = None,
 ) -> int:
     with engine.begin() as connection:
 
@@ -535,7 +536,8 @@ def add_user_media(
         )
 
         connection.execute(
-            text("""
+            text(
+                """
                 INSERT INTO Media
                 (
                     MediaTypeID,
@@ -550,11 +552,12 @@ def add_user_media(
                     :release_date,
                     CURRENT_TIMESTAMP
                 )
-            """),
+            """
+                ),
             {
                 "media_type_id": shared_media_type_id,
-                "title": title,
-                "release_date": release_date or None,
+                "title"        : title,
+                "release_date" : release_date or None,
             },
         )
 
@@ -564,22 +567,26 @@ def add_user_media(
 
         for credit_order, (creator_name, creator_role) in enumerate(creators, start = 1):
             creator_id: int | None = connection.execute(
-                text("""
+                text(
+                    """
                     SELECT CreatorID
                     FROM Creators
                     WHERE Name = :creator
                       AND IsDeleted = 0
                     LIMIT 1
-                """),
+                """
+                    ),
                 {"creator": creator_name},
             ).scalar_one_or_none()
 
             if (creator_id is None):
                 connection.execute(
-                    text("""
+                    text(
+                        """
                         INSERT INTO Creators (Name)
                         VALUES (:creator)
-                    """),
+                    """
+                        ),
                     {"creator": creator_name},
                 )
 
@@ -588,7 +595,8 @@ def add_user_media(
                 ).scalar_one()
 
             connection.execute(
-                text("""
+                text(
+                    """
                     INSERT INTO MediaCreators
                     (
                         MediaID,
@@ -603,23 +611,26 @@ def add_user_media(
                         :creator_role,
                         :credit_order
                     )
-                """),
+                """
+                    ),
                 {
-                    "media_id": media_id,
-                    "creator_id": creator_id,
+                    "media_id"    : media_id,
+                    "creator_id"  : creator_id,
                     "creator_role": creator_role,
                     "credit_order": credit_order,
                 },
             )
 
         connection.execute(
-            text("""
+            text(
+                """
                 INSERT INTO UserMedia
                 (
                     UserID,
                     MediaID,
                     MediaTypeID,
                     Status,
+                    Rating,
                     DateAdded
                 )
                 VALUES
@@ -628,14 +639,17 @@ def add_user_media(
                     :media_id,
                     :media_type_id,
                     :status,
+                    :rating,
                     CURRENT_TIMESTAMP
                 )
-            """),
+            """
+                ),
             {
-                "user_id": user_id,
-                "media_id": media_id,
+                "user_id"      : user_id,
+                "media_id"     : media_id,
                 "media_type_id": user_media_type_id,
-                "status": status,
+                "status"       : status,
+                "rating"       : rating,
             },
         )
 

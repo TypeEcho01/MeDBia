@@ -3,7 +3,7 @@
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QDialog,
-    QFormLayout,
+    QDialogButtonBox, QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -14,10 +14,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from medbia.ui.theme import Theme
+
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
-class MediaDetailsDialog(QDialog):
+class MediaDetailsView(QWidget):
 
     def __init__(
         self,
@@ -29,15 +31,7 @@ class MediaDetailsDialog(QDialog):
         is_wishlisted: bool,
         notes: str,
     ) -> None:
-
         super().__init__()
-
-        self.setWindowTitle("Media Details")
-        self.setMinimumSize(600, 650)
-        self.resize(750, 800)
-
-        # --------------------------------
-        # Main Layout
 
         main_layout: QVBoxLayout = QVBoxLayout(self)
 
@@ -64,8 +58,8 @@ class MediaDetailsDialog(QDialog):
             font-size: 24px;
             font-weight: bold;
             padding: 4px 0;
-        """
-            )
+            """
+        )
 
         content_layout.addWidget(title_label)
 
@@ -120,7 +114,6 @@ class MediaDetailsDialog(QDialog):
         creator_layout: QVBoxLayout = QVBoxLayout(creator_group)
 
         if (creators):
-
             for creator in creators:
                 name: str = creator["name"]
                 role: str = creator["role"] or "Unspecified role"
@@ -133,7 +126,6 @@ class MediaDetailsDialog(QDialog):
                 creator_layout.addWidget(creator_label)
 
         else:
-
             creator_layout.addWidget(
                 self.create_value_label("No creators assigned.")
             )
@@ -171,7 +163,6 @@ class MediaDetailsDialog(QDialog):
         attribute_layout: QFormLayout = QFormLayout(attribute_group)
 
         for attribute in attributes:
-
             name: str = attribute["name"]
             value     = attribute["value"]
 
@@ -219,14 +210,11 @@ class MediaDetailsDialog(QDialog):
         content_layout.addWidget(notes_group)
 
         # --------------------------------
-        # Bottom Buttons
+        # Navigation Buttons
 
         self.edit_button: QPushButton = QPushButton("Open Edit Menu")
         self.edit_button.setFixedSize(180, 32)
-        self.edit_button.setCursor(
-            Qt.CursorShape.PointingHandCursor
-        )
-
+        self.edit_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.edit_button.setStyleSheet(
             """
             QPushButton {
@@ -250,36 +238,77 @@ class MediaDetailsDialog(QDialog):
             """
         )
 
-        close_button: QPushButton = QPushButton("Close")
-        close_button.setMinimumHeight(34)
-        close_button.setCursor(
-            Qt.CursorShape.PointingHandCursor
-        )
+        self.close_button: QPushButton = QPushButton("Cancel")
+        self.close_button.setFixedSize(100, 32)
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
 
-        self.edit_button.clicked.connect(self.accept)
-        close_button.clicked.connect(self.reject)
+        # --------------------------------
+        # Bottom Buttons
 
         button_layout: QHBoxLayout = QHBoxLayout()
         button_layout.addStretch()
-        button_layout.addWidget(self.edit_button)
+        button_layout.addWidget(
+            self.edit_button,
+            alignment = Qt.AlignmentFlag.AlignCenter,
+        )
         button_layout.addStretch()
 
+        cancel_layout: QHBoxLayout = QHBoxLayout()
+        cancel_layout.addStretch()
+        cancel_layout.addWidget(self.close_button)
+
         main_layout.addLayout(button_layout)
+        main_layout.addLayout(cancel_layout)
 
-        close_layout: QHBoxLayout = QHBoxLayout()
-        close_layout.addStretch()
-        close_layout.addWidget(close_button)
+        main_layout.setSpacing(8)
+        main_layout.setContentsMargins(0, 0, 0, 0)
 
-        main_layout.addLayout(close_layout)
-
-    # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+    # --------------------------------
 
     @staticmethod
     def create_value_label(value: str) -> QLabel:
-
         label: QLabel = QLabel(value)
         label.setWordWrap(True)
 
         return label
+
+
+# ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+
+
+class MediaDetailsDialog(QDialog):
+
+    def __init__(
+        self,
+        details: dict,
+        creators: list[dict],
+        genres: list[str],
+        attributes: list[dict],
+        rating: float | None,
+        is_wishlisted: bool,
+        notes: str,
+    ) -> None:
+        super().__init__()
+
+        self.setWindowTitle("Media Details")
+        self.setMinimumSize(600, 650)
+        self.resize(750, 800)
+
+        layout: QVBoxLayout = QVBoxLayout(self)
+
+        self.details_view: MediaDetailsView = MediaDetailsView(
+            details,
+            creators,
+            genres,
+            attributes,
+            rating,
+            is_wishlisted,
+            notes,
+        )
+
+        self.details_view.edit_button.clicked.connect(self.accept)
+        self.details_view.close_button.clicked.connect(self.reject)
+
+        layout.addWidget(self.details_view)
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

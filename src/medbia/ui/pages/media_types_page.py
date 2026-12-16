@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 
 from medbia.services.media_type_service import (
     MediaTypeRecord,
+    copy_public_media_type,
     create_media_type,
     customize_default_media_type,
     delete_media_type,
@@ -42,24 +43,25 @@ from medbia.services.media_type_attribute_service import (
 )
 
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 DATA_TYPE_LABELS: dict[str, str] = {
-    "TEXT": "Text",
+    "TEXT"   : "Text",
     "INTEGER": "Integer",
-    "REAL": "Decimal",
+    "REAL"   : "Decimal",
     "BOOLEAN": "Yes / No",
-    "DATE": "Date",
-    "URL": "URL",
+    "DATE"   : "Date",
+    "URL"    : "URL",
 }
 
 
 class SortableTableWidgetItem(QTableWidgetItem):
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
-        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        self_value  = self.data(Qt.ItemDataRole.UserRole + 1)
         other_value = other.data(Qt.ItemDataRole.UserRole + 1)
 
         return self_value < other_value
@@ -83,15 +85,18 @@ class MediaTypeAttributeDialog(QDialog):
         self.setWindowTitle(title)
         self.setMinimumWidth(400)
 
-        layout: QVBoxLayout = QVBoxLayout(self)
+        layout: QVBoxLayout      = QVBoxLayout(self)
         form_layout: QFormLayout = QFormLayout()
 
         self.name_input: QLineEdit = QLineEdit()
+        self.name_input.setStyleSheet(Theme.input_style())
 
         self.description_input: QTextEdit = QTextEdit()
         self.description_input.setMaximumHeight(100)
+        self.description_input.setStyleSheet(Theme.input_style())
 
         self.data_type_input: QComboBox = QComboBox()
+        self.data_type_input.setStyleSheet(Theme.input_style())
 
         for data_type in SUPPORTED_DATA_TYPES:
             self.data_type_input.addItem(
@@ -106,6 +111,7 @@ class MediaTypeAttributeDialog(QDialog):
         self.display_order_input: QSpinBox = QSpinBox()
         self.display_order_input.setRange(0, 999999)
         self.display_order_input.setValue(display_order)
+        self.display_order_input.setStyleSheet(Theme.input_style())
 
         form_layout.addRow("Name:", self.name_input)
         form_layout.addRow("Description:", self.description_input)
@@ -176,28 +182,22 @@ class MediaTypesPage(BasePage):
         super().__init__()
 
         self.engine: Engine = engine
-        self.user_id: int = user_id
+        self.user_id: int   = user_id
 
-        self.media_type_records: list[MediaTypeRecord] = []
+        self.media_type_records: list[MediaTypeRecord]         = []
         self.attribute_records: list[MediaTypeAttributeRecord] = []
 
         # --------------------------------
         # Page header
         # --------------------------------
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-
-        title: QLabel = QLabel("Media Types")
-        title.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        self.add_button: QPushButton = QPushButton("Add Media Type")
+        self.add_button = self.create_action_button(
+            "Add Media Type",
+            primary = True,
+        )
         self.add_button.clicked.connect(self.open_add_media_type_dialog)
 
-        header_layout.addWidget(title)
-        header_layout.addStretch()
-        header_layout.addWidget(self.add_button)
-
-        self.layout.addLayout(header_layout)
+        self.add_page_header("Media Types", [self.add_button])
 
         description: QLabel = QLabel(
             "Manage the types of media and their custom attributes."
@@ -209,50 +209,27 @@ class MediaTypesPage(BasePage):
         # Media types section
         # --------------------------------
 
-        media_type_header: QLabel = QLabel("Media Types")
-        media_type_header.setStyleSheet(
-            "font-size: 18px; font-weight: bold;"
-        )
-
+        media_type_header = self.create_page_header("Media Types")
         self.layout.addWidget(media_type_header)
 
-        self.search_input: QLineEdit = QLineEdit()
-        self.search_input.setPlaceholderText("Search media types...")
+        self.search_input = self.create_search_input(
+            "Search media types..."
+        )
         self.search_input.textChanged.connect(self.filter_media_types)
 
         self.layout.addWidget(self.search_input)
 
-        self.media_type_table: QTableWidget = QTableWidget()
-
-        self.media_type_table.setColumnCount(3)
-        self.media_type_table.setHorizontalHeaderLabels([
+        self.media_type_table = self.create_table([
             "Name",
             "Description",
             "Origin",
         ])
 
-        self.media_type_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.media_type_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.media_type_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
-
         self.media_type_table.itemSelectionChanged.connect(
             self.load_selected_media_type_attributes
         )
 
-        self.media_type_table.verticalHeader().setVisible(False)
-        self.media_type_table.verticalHeader().setDefaultSectionSize(36)
-
-        media_type_header_view: QHeaderView = (
-            self.media_type_table.horizontalHeader()
-        )
+        media_type_header_view = self.media_type_table.horizontalHeader()
 
         media_type_header_view.setSectionResizeMode(
             0,
@@ -267,11 +244,6 @@ class MediaTypesPage(BasePage):
         media_type_header_view.setSectionResizeMode(
             2,
             QHeaderView.ResizeMode.ResizeToContents,
-        )
-
-        media_type_header_view.setMinimumHeight(36)
-        media_type_header_view.setDefaultAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
 
         self.media_type_table.setSortingEnabled(True)
@@ -293,15 +265,21 @@ class MediaTypesPage(BasePage):
             "Select a media type above."
         )
 
-        self.customize_button: QPushButton = QPushButton("Customize")
+        self.customize_button = self.create_action_button("Customize")
         self.customize_button.clicked.connect(
             self.customize_or_delete_selected_media_type
+        )
+
+        self.copy_button = self.create_action_button("Copy")
+        self.copy_button.clicked.connect(
+            self.copy_selected_media_type
         )
 
         attribute_header_layout.addWidget(attribute_title)
         attribute_header_layout.addStretch()
         attribute_header_layout.addWidget(self.selected_type_label)
         attribute_header_layout.addWidget(self.customize_button)
+        attribute_header_layout.addWidget(self.copy_button)
 
         self.layout.addLayout(attribute_header_layout)
 
@@ -318,24 +296,25 @@ class MediaTypesPage(BasePage):
 
         attribute_actions_layout: QHBoxLayout = QHBoxLayout()
 
-        self.add_attribute_button: QPushButton = QPushButton(
-            "Add Attribute"
+        self.add_attribute_button = self.create_action_button(
+            "Add Attribute",
+            primary = True,
         )
 
-        self.edit_attribute_button: QPushButton = QPushButton(
+        self.edit_attribute_button = self.create_action_button(
             "Edit Attribute"
         )
 
-        self.delete_attribute_button: QPushButton = QPushButton(
+        self.delete_attribute_button = self.create_action_button(
             "Delete Attribute"
         )
 
-        self.restore_attribute_button: QPushButton = QPushButton(
+        self.restore_attribute_button = self.create_action_button(
             "Restore Attribute"
         )
 
-        self.move_up_button: QPushButton = QPushButton("Move Up")
-        self.move_down_button: QPushButton = QPushButton("Move Down")
+        self.move_up_button   = self.create_action_button("Move Up")
+        self.move_down_button = self.create_action_button("Move Down")
 
         self.show_deleted_checkbox: QCheckBox = QCheckBox(
             "Show Deleted"
@@ -384,10 +363,7 @@ class MediaTypesPage(BasePage):
         # Attribute table
         # --------------------------------
 
-        self.attribute_table: QTableWidget = QTableWidget()
-
-        self.attribute_table.setColumnCount(5)
-        self.attribute_table.setHorizontalHeaderLabels([
+        self.attribute_table = self.create_table([
             "Name",
             "Data Type",
             "Required",
@@ -395,28 +371,7 @@ class MediaTypesPage(BasePage):
             "Status",
         ])
 
-        self.attribute_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.attribute_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.attribute_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
-
-        self.attribute_table.itemSelectionChanged.connect(
-            self.update_attribute_buttons
-        )
-
-        self.attribute_table.verticalHeader().setVisible(False)
-        self.attribute_table.verticalHeader().setDefaultSectionSize(36)
-
-        attribute_header_view: QHeaderView = (
-            self.attribute_table.horizontalHeader()
-        )
+        attribute_header_view = self.attribute_table.horizontalHeader()
 
         attribute_header_view.setSectionResizeMode(
             0,
@@ -429,9 +384,8 @@ class MediaTypesPage(BasePage):
                 QHeaderView.ResizeMode.ResizeToContents,
             )
 
-        attribute_header_view.setMinimumHeight(36)
-        attribute_header_view.setDefaultAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        self.attribute_table.itemSelectionChanged.connect(
+            self.update_attribute_buttons
         )
 
         self.layout.addWidget(self.attribute_table)
@@ -446,8 +400,8 @@ class MediaTypesPage(BasePage):
     # ==================================================================================================================
 
     def load_media_types(
-            self,
-            selected_id: int | None = None,
+        self,
+        selected_id: int | None = None,
     ) -> None:
         if (selected_id is None):
             selected_id = self.get_selected_media_type_id()
@@ -707,8 +661,8 @@ class MediaTypesPage(BasePage):
         # ==============================================================================================================
 
         if (
-                media_type["user_id"] == self.user_id
-                and media_type["base_media_type_id"] is not None
+            media_type["user_id"] == self.user_id
+            and media_type["base_media_type_id"] is not None
         ):
             confirmation = QMessageBox.question(
                 self,
@@ -755,6 +709,67 @@ class MediaTypesPage(BasePage):
                 )
 
     # ==================================================================================================================
+    # Public media type copying
+    # ==================================================================================================================
+
+    def copy_selected_media_type(self) -> None:
+        media_type: MediaTypeRecord | None = (
+            self.get_selected_media_type()
+        )
+
+        if (
+            media_type is None
+            or media_type["user_id"] is None
+            or media_type["user_id"] == self.user_id
+            or not media_type["is_public"]
+        ):
+            return
+
+        name, accepted = QInputDialog.getText(
+            self,
+            "Copy Public Media Type",
+            "Name for your copy:",
+            text = media_type["name"],
+        )
+
+        if (not accepted):
+            return
+
+        name = name.strip()
+
+        if (not name):
+            QMessageBox.warning(
+                self,
+                "Invalid Name",
+                "Media type name cannot be empty.",
+            )
+            return
+
+        try:
+            new_media_type_id: int = copy_public_media_type(
+                self.engine,
+                self.user_id,
+                media_type["media_type_id"],
+                name,
+            )
+
+            self.load_media_types(new_media_type_id)
+
+        except ValueError as error:
+            QMessageBox.warning(
+                self,
+                "Unable to Copy Media Type",
+                str(error),
+            )
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Copy Media Type",
+                f"An error occurred while copying the media type:\n\n{error}",
+            )
+
+    # ==================================================================================================================
     # Attribute retrieval and display
     # ==================================================================================================================
 
@@ -778,7 +793,7 @@ class MediaTypesPage(BasePage):
             self.engine,
             self.user_id,
             media_type["media_type_id"],
-            include_deleted=self.show_deleted_checkbox.isChecked(),
+            include_deleted = self.show_deleted_checkbox.isChecked(),
         )
 
         self.display_attributes()
@@ -853,26 +868,33 @@ class MediaTypesPage(BasePage):
         )
 
         is_default: bool = (
-                media_type is not None
-                and media_type["user_id"] is None
+            media_type is not None
+            and media_type["user_id"] is None
         )
 
         is_customized: bool = (
-                media_type is not None
-                and media_type["user_id"] == self.user_id
-                and media_type["base_media_type_id"] is not None
+            media_type is not None
+            and media_type["user_id"] == self.user_id
+            and media_type["base_media_type_id"] is not None
         )
 
         can_manage: bool = (
-                media_type is not None
-                and media_type["user_id"] == self.user_id
+            media_type is not None
+            and media_type["user_id"] == self.user_id
+        )
+
+        is_public_from_other_user: bool = (
+            media_type is not None
+            and media_type["user_id"] is not None
+            and media_type["user_id"] != self.user_id
+            and media_type["is_public"]
         )
 
         has_attribute: bool = attribute is not None
 
         is_deleted: bool = (
-                attribute is not None
-                and attribute["is_deleted"]
+            attribute is not None
+            and attribute["is_deleted"]
         )
 
         # --------------------------------
@@ -882,6 +904,8 @@ class MediaTypesPage(BasePage):
         self.customize_button.setVisible(
             is_default or is_customized
         )
+
+        self.copy_button.setVisible(is_public_from_other_user)
 
         if (is_default):
             self.customize_button.setText("Customize")
@@ -953,7 +977,7 @@ class MediaTypesPage(BasePage):
         dialog: MediaTypeAttributeDialog = MediaTypeAttributeDialog(
             self,
             "Add Attribute",
-            display_order=next_order,
+            display_order = next_order,
         )
 
         if (dialog.exec() != QDialog.DialogCode.Accepted):
@@ -1155,7 +1179,7 @@ class MediaTypesPage(BasePage):
                 for attribute in self.attribute_records
                 if (not attribute["is_deleted"])
             ],
-            key=lambda attribute: (
+            key = lambda attribute: (
                 attribute["display_order"],
                 attribute["name"].casefold(),
                 attribute["attribute_id"],
@@ -1215,6 +1239,5 @@ class MediaTypesPage(BasePage):
                 "Unable to Reorder Attributes",
                 f"An error occurred while reordering attributes:\n\n{error}",
             )
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

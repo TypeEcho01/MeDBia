@@ -3,30 +3,29 @@
 **Document:** `Database_Schema.md`  
 **Project:** MeDBia  
 **Database:** SQLite  
-**Status:** Initial schema specification  
-**Version:** 1.0
+**Status:** Current schema specification  
+**Version:** 2.1
 
 ---
 
 ## 1. Purpose and Scope
 
-MeDBia is a personal media catalog and collection manager. It allows users to catalog media such as video games, books, films, television shows, and podcasts; associate creators and genres with media; track personal progress; and organize media into collections.
+MeDBia is a personal media catalog and collection manager. It allows users to catalog video games, books, movies,
+television shows, podcasts, and other media; associate creators and genres with personal media entries; track progress;
+and organize media into collections.
 
-The database must support:
+The database supports:
 
-- A shared media catalog accessible to all users.
-- Personal catalogs that reference shared media.
-- Global default media types.
-- User-created custom media types and attributes.
-- Public and private custom media types.
-- Independent copies of imported media types.
+- A shared media catalog and personal media libraries.
+- Global and user-owned media types.
+- Customized copies of global media types.
+- Imported media types, creators, and genres.
 - Personal ratings, statuses, notes, and progress tracking.
-- Personal collections.
-- Relationships between media items.
-- Soft deletion and safe permanent cleanup.
-- Future extensibility without overcomplicating the initial implementation.
+- Personal collections and media relationships.
+- Custom media-type attributes and personal attribute values.
+- Soft deletion, source unlinking, and controlled permanent cleanup.
 
-### 1.1 Initial technology
+### 1.1 Technology
 
 | Component | Technology |
 |---|---|
@@ -34,129 +33,127 @@ The database must support:
 | GUI | PySide6 |
 | Database | SQLite |
 | Database access | SQLAlchemy Core |
-| Database design and inspection | DBeaver Community |
+| Database inspection | DBeaver Community |
 
-The database layer must remain independent of the GUI.
+The database layer remains independent of the GUI.
 
 ### 1.2 Scope boundaries
 
-The initial implementation will focus on the core catalog, personal tracking, custom media types, and database integrity.
+The schema includes fields and database behavior that support importing records from other users. Complete automatic
+synchronization, conflict resolution, and field-level synchronization remain application-level functionality.
 
-The following are explicitly deferred:
-
-- Automatic synchronization of imported media types.
-- Synchronization conflict resolution.
-- Claiming ownership of imported media types.
-- Shared collections.
-- User-defined global genres.
-- Advanced authentication and account management.
-
-The schema should leave room for future development without implementing these features prematurely.
+The current application operates as a single-user application using the `Default` user. The database schema retains its
+multi-user design.
 
 ---
 
 ## 2. Database Design Principles
 
-### 2.1 Shared catalog and personal catalog separation
+### 2.1 Shared catalog and personal catalog
 
-Media information is shared globally. Personal information belongs to individual users.
+`Media` stores shared information about a media item, including its title, description, release date, and original media
+type.
 
-The `Media` table stores shared information, such as title, description, release date, and global media type.
+`UserMedia` connects a user to a shared media item and stores that user's personal information:
 
-The `UserMedia` table stores an individual's relationship with a media item, including their selected media type, status, rating, notes, and personal dates.
+- Selected media type
+- Status
+- Rating
+- Notes
+- Favorite and wishlist flags
+- Progress dates
+- Archive state
+- Deletion state
 
-This separation prevents multiple users from having to create duplicate shared media records.
+This separation allows multiple users to reference the same shared media record while maintaining independent personal
+information.
 
-### 2.2 Relational design
+### 2.2 User-owned classification data
 
-Use separate tables for entities and many-to-many relationships.
+Creators and genres can be global defaults or user-owned records.
 
-For example, creators and media items are connected through `MediaCreators`, rather than storing multiple creator names in a single column.
+- A global record has `UserID IS NULL`.
+- A user-owned record has a non-NULL `UserID`.
+- Users can associate global records and records they own with their personal media entries.
+- Users cannot directly associate another user's record with their personal media entry.
+- Public user-owned records can be imported as independent copies.
 
-Do not store lists or arrays of relational data in individual columns.
+Creator and genre associations belong to `UserMedia`, not directly to shared `Media`. This allows different users to
+maintain different creator and genre associations for the same shared media item.
 
-### 2.3 Soft deletion
+### 2.3 Relational design
 
-Entity records should generally use an `IsDeleted` flag rather than being immediately removed.
+Separate tables represent entities and many-to-many relationships. Relational data is not stored as lists or arrays
+inside individual columns.
 
-Soft deletion:
-- Hides the record from normal application views.
-- Preserves references and dependent information.
-- Allows restoration while the record still exists.
-- Prevents accidental loss of information.
+### 2.4 Soft deletion
 
-Permanent deletion is a separate cleanup operation.
+Soft deletion uses an `IsDeleted` flag and, where applicable, a `DeletedAt` timestamp.
 
-### 2.4 Database integrity
+Soft deletion hides records from normal application views while preserving references and dependent information.
+Permanent deletion is a separate operation that must account for dependent records.
 
-Use:
-- Primary keys.
-- Foreign keys.
-- Unique constraints and indexes.
-- `CHECK` constraints.
-- Triggers when a rule cannot be expressed through ordinary constraints.
+### 2.5 Database integrity
 
-Enable SQLite foreign-key enforcement on every database connection using `PRAGMA foreign_keys = ON`.
+The schema uses:
 
-Prefer explicit deletion and cleanup logic over destructive cascading behavior.
+- Primary keys
+- Foreign keys
+- Unique constraints and indexes
+- CHECK constraints
+- Triggers
+
+Foreign-key enforcement must be enabled on every SQLite connection:
+
+```sql
+PRAGMA foreign_keys = ON;
+```
+
+The schema generally uses `ON DELETE RESTRICT` to prevent accidental destructive deletion. Dependent records should be
+handled explicitly.
 
 ---
 
 ## 3. Table Overview
 
-The initial database consists of the following table groups.
+The database contains **14 tables**.
 
 | Group | Tables |
 |---|---|
 | Core | `Users`, `MediaTypes`, `Media` |
-| Creators | `Creators`, `MediaCreators` |
-| Genres | `Genres`, `MediaGenres` |
 | Personal catalog | `UserMedia`, `UserMediaAttributeValues` |
+| Creators | `Creators`, `UserMediaCreators` |
+| Genres | `Genres`, `UserMediaGenres` |
 | Collections | `Collections`, `CollectionMedia` |
 | Relationships | `RelationshipTypes`, `MediaRelationships` |
 | Custom attributes | `MediaTypeAttributes` |
 
-There are **14 initial tables**.
+### 3.1 Table purposes
 
-## 3.1 Entity-Relationship Diagram
-
-The following diagram provides a visual overview of the database
-tables and their relationships.
-
-The source diagram is maintained in
-`docs/diagrams/Database_ERD.mmd`, with a rendered version available
-in `docs/diagrams/Database_ERD.svg`.
-
-## 3.2 Table Purposes and Relationships
-
-Each table has a specific responsibility within the database. Some tables represent independent entities, while others connect entities or store information belonging to a particular user.
-
-| Table | Purpose and Relationships |
+| Table | Purpose |
 |---|---|
-| `Users` | Stores application users. Users own personal catalog entries, collections, and custom media types. |
-| `MediaTypes` | Defines global media classifications and user-owned custom types. A media type can classify shared media or be selected independently by a user. |
-| `Media` | Stores shared media catalog records. A media item can be associated with creators, genres, personal catalog entries, collections, and other media items. |
-| `Creators` | Stores people and organizations associated with media. Creators are connected to media through `MediaCreators`. |
-| `MediaCreators` | Connects media items to creators and records each creator's role. This supports the many-to-many relationship between media and creators. |
-| `Genres` | Stores globally available genres that can be assigned to media items. |
-| `MediaGenres` | Connects media items to genres, supporting a many-to-many relationship. |
-| `UserMedia` | Connects an individual user to a shared media item and stores that user's personal tracking information, such as status, rating, notes, and selected media type. Each user can have one personal entry per media item. |
-| `UserMediaAttributeValues` | Stores values for custom attributes belonging to a user's selected media type. Each value belongs to a specific user's personal media entry and an attribute definition. |
-| `Collections` | Stores collections created and owned by individual users. A collection groups media items but does not represent the user's personal tracking status for those items. |
-| `CollectionMedia` | Connects media items to collections, supporting the many-to-many relationship between collections and media. |
-| `RelationshipTypes` | Defines categories of relationships between media items, such as sequels, prequels, and adaptations. |
-| `MediaRelationships` | Connects related media items using a defined relationship type. Relationships are directional and can form cycles. |
-| `MediaTypeAttributes` | Defines custom attributes belonging to media types. These definitions determine what additional information users can record for their personal media entries. |
+| `Users` | Stores application users. |
+| `MediaTypes` | Stores global and user-owned media types, including customized and imported types. |
+| `Media` | Stores shared media catalog records. |
+| `UserMedia` | Connects users to shared media and stores personal tracking information. |
+| `Creators` | Stores global and user-owned creators, including import provenance and synchronization-related fields. |
+| `UserMediaCreators` | Associates creators with personal media entries, including role and credit order. |
+| `Genres` | Stores global and user-owned genres, including import provenance and synchronization-related fields. |
+| `UserMediaGenres` | Associates genres with personal media entries. |
+| `Collections` | Stores collections owned by users. |
+| `CollectionMedia` | Associates shared media items with collections. |
+| `RelationshipTypes` | Defines categories of relationships between media items. |
+| `MediaRelationships` | Connects related shared media items. |
+| `MediaTypeAttributes` | Defines custom attributes belonging to media types. |
+| `UserMediaAttributeValues` | Stores attribute values for individual users' media entries. |
 
-### Personal Entries and Collections
+### 3.2 Personal associations versus collections
 
-`UserMedia` and `Collections` both relate to `Users`, but serve different purposes.
+`UserMediaCreators` and `UserMediaGenres` describe the creators and genres associated with a particular user's personal
+media entry.
 
-`UserMedia` represents a user's personal relationship with an individual media item. It stores information such as progress, status, rating, and notes.
-
-`Collections` represents a user-created grouping of media items. A collection can contain multiple media items through `CollectionMedia`, and a media item can belong to multiple collections.
-
-A media item does not need to belong to a collection to appear in a user's personal catalog. Similarly, adding a media item to a collection does not automatically create a `UserMedia` entry.
+`CollectionMedia` instead connects shared media records to collections. A collection membership does not automatically
+create a `UserMedia` entry.
 
 ---
 
@@ -169,121 +166,102 @@ Stores application users.
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `UserID` | INTEGER | PRIMARY KEY | Unique user identifier |
-| `Username` | TEXT | NOT NULL, UNIQUE | Username |
-| `Email` | TEXT | NOT NULL, UNIQUE | Email address |
+| `Username` | TEXT | NOT NULL | Username |
+| `Email` | TEXT | NOT NULL | Email address |
 | `CreatedAt` | TEXT | NULL | Account creation timestamp |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
 
 ### Rules
 
-- Usernames and email addresses are globally unique.
-- Soft-deleting an account does not release its username or email address.
-- A permanently deleted account releases those identifiers.
-- Authentication information is outside the initial schema.
+- Usernames are unique through `UX_Users_Username`.
+- Email addresses are unique through `UX_Users_Email`.
+- Soft deletion does not release a username or email address.
+- Permanent deletion releases those unique values.
+- Authentication information is outside the current database scope.
 
 ## 4.2 MediaTypes
 
-Defines media classifications, including global defaults and user-created custom types.
+Defines global media classifications and user-owned media types.
 
-Examples of global defaults:
-- Video Game
-- Book
-- Film
-- Television Show
-- Podcast
-
-Users can create custom types or customize an existing default.
+Examples include Video Game, Book, Movie, Television Show, Podcast, Song, Music Album, Video, Music Video, and
+Audiobook.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `MediaTypeID` | INTEGER | PRIMARY KEY | Unique media type identifier |
-| `UserID` | INTEGER | NULL, FK → Users | Owner; NULL indicates a global default |
-| `BaseMediaTypeID` | INTEGER | NULL, FK → MediaTypes | Global default being customized |
-| `SourceMediaTypeID` | INTEGER | NULL, FK → MediaTypes | Original type from which this was imported; active source link |
-| `SourceUserID` | INTEGER | NULL | Historical original creator identifier |
-| `SourceUserName` | TEXT | NULL | Historical creator name snapshot |
-| `SourceMediaTypeName` | TEXT | NULL | Historical original type name snapshot |
-| `Name` | TEXT | NOT NULL | Type name |
-| `Description` | TEXT | NULL | Type description |
-| `IsPublic` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether other users can discover it |
+| `UserID` | INTEGER | NULL, FK → Users | Owner; NULL identifies a global type |
+| `BaseMediaTypeID` | INTEGER | NULL, self-FK | Global type being customized |
+| `SourceMediaTypeID` | INTEGER | NULL, self-FK | Live link to imported source |
+| `SourceUserID` | INTEGER | NULL | Historical source owner identifier |
+| `SourceUserName` | TEXT | NULL | Historical source username |
+| `SourceMediaTypeName` | TEXT | NULL | Historical source media type name |
+| `Name` | TEXT | NOT NULL | Media type name |
+| `Description` | TEXT | NULL | Description |
+| `IsPublic` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether other users may discover and import the type |
 | `CreatedAt` | TEXT | NULL | Creation timestamp |
 | `UpdatedAt` | TEXT | NULL | Last modification timestamp |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
 
 ### Type origins
 
-A media type must represent exactly one of these origins:
+A media type represents one of four origins.
 
-**Global default**
+**Global type**
+
 - `UserID` is NULL.
-- `BaseMediaTypeID` is NULL.
-- `SourceMediaTypeID` is NULL.
-- `IsPublic` must be 0.
+- `BaseMediaTypeID` and `SourceMediaTypeID` are NULL.
+- `IsPublic` is 0.
 
-**New custom type**
-- `UserID` identifies its owner.
-- `BaseMediaTypeID` is NULL.
-- `SourceMediaTypeID` is NULL.
+**Standalone user type**
 
-**Customized default**
-- `UserID` identifies its owner.
-- `BaseMediaTypeID` references the global default being customized.
+- `UserID` identifies the owner.
+- Both lineage IDs are NULL.
+
+**Customized global type**
+
+- `UserID` identifies the owner.
+- `BaseMediaTypeID` references the global type being customized.
 - `SourceMediaTypeID` is NULL.
 
 **Imported type**
+
 - `UserID` identifies the importing user.
+- `SourceMediaTypeID` references the imported source while it remains available.
 - `BaseMediaTypeID` is NULL.
-- `SourceMediaTypeID` identifies the original while the source link remains active.
-- Historical source attribution is preserved independently of that link.
+- Historical source identity and names are stored separately.
 
-The schema must enforce valid combinations of these fields.
+The table CHECK constraint restricts the permitted combinations. Triggers validate media type lineage and source
+availability.
 
-### Customization and shadowing
+### Customization
 
-When a user customizes a global default, the result is an ordinary user-owned custom type.
+Customizing a global type creates a separate user-owned record. It does not modify the global record.
 
-It is not a special override type.
-
-- The customized type takes precedence over its global default for that user.
-- Other users continue using the global default unless they have their own customized copy.
-- A user may have only one active customized copy of a particular default.
-- Deleting the customized copy restores the global default as that user's available choice.
+A user may have only one active customization of a particular global type. The `UX_MediaTypes_User_Base` unique index
+enforces this.
 
 ### Public and private types
 
-- Private types are visible only to their owner.
-- Public types can be discovered and imported by other users.
-- Other users cannot directly reference another user's type.
-- Importing creates an independent copy owned by the importing user.
-- Imported copies can be modified independently.
+- Private types are available only to their owners.
+- Public user-owned types may be discovered and imported.
+- Users import a separate record rather than directly selecting another user's type.
+- Imported records are independently owned and editable.
 
-Making a public type private or soft-deleting it removes its availability as a source for future imports and unlinks existing imports from the source.
+When a source type becomes private or is soft-deleted, the unlinking trigger clears the live `SourceMediaTypeID`
+reference. Historical source information remains.
 
-Deleting the source has the same unlinking effect.
+### Historical import metadata
 
-Existing imported copies remain usable and retain their historical creator attribution.
+`SourceUserID`, `SourceUserName`, and `SourceMediaTypeName` preserve source information from import time.
 
-### Import independence
-
-Imported copies must not depend on the continued existence or visibility of their original source.
-
-When an imported type is unlinked:
-- Its `SourceMediaTypeID` is set to NULL.
-- Historical creator and source-name information is retained.
-- Its own definition and attributes remain intact.
-- It can no longer receive future source updates.
-- After unlinking, the imported type remains an independent
-  user-owned type with its historical import attribution intact.
-
-The historical source identifiers must not be cascading foreign keys.
+These fields are historical snapshots, not live references to the current source user's username or media type name. The
+live source link may be cleared when the source becomes unavailable.
 
 ### Uniqueness
 
-- Global default names are unique among active global types.
-- User-owned type names are unique among active types belonging to the same user.
-- A user may have only one active shadow of a given global default.
-
-Use separate partial unique indexes where necessary because SQLite treats NULL values specially in unique indexes.
+- Active global media type names are unique.
+- Active user-owned media type names are unique per user.
+- A user can have only one active customization of a given global type.
 
 ## 4.3 Media
 
@@ -292,128 +270,36 @@ Stores shared media catalog records.
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `MediaID` | INTEGER | PRIMARY KEY | Unique media identifier |
-| `MediaTypeID` | INTEGER | NOT NULL, FK → MediaTypes | Global default media type |
+| `MediaTypeID` | INTEGER | NOT NULL, FK → MediaTypes | Original global media type |
 | `Title` | TEXT | NOT NULL | Media title |
 | `Description` | TEXT | NULL | Description or summary |
 | `ReleaseDate` | TEXT | NULL | Original release date |
-| `CreatedAt` | TEXT | NULL | Record creation timestamp |
-| `UpdatedAt` | TEXT | NULL | Last modification timestamp |
-| `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
-
-### Rules
-
-- `Media.MediaTypeID` must reference a global default media type, not a user-owned custom type.
-- Titles are not globally unique.
-- Multiple records may share a title.
-- Shared metadata is not duplicated for each user.
-
-When a media record is soft-deleted:
-- It disappears from the normal shared catalog.
-- Existing personal catalog entries remain.
-- Users retain their ratings, notes, progress, and personal attribute values.
-- Personal catalog views can indicate that the shared media item is unavailable.
-
----
-
-# 5. Creator Tables
-
-## 5.1 Creators
-
-Stores people and organizations associated with media.
-
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `CreatorID` | INTEGER | PRIMARY KEY | Unique creator identifier |
-| `Name` | TEXT | NOT NULL | Creator name |
-| `Description` | TEXT | NULL | Optional description |
 | `CreatedAt` | TEXT | NULL | Creation timestamp |
 | `UpdatedAt` | TEXT | NULL | Last modification timestamp |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
 
 ### Rules
 
-- People and organizations share this table.
-- Creator names are not unique.
-- Additional structured information can be added later.
+- `Media.MediaTypeID` references a media type.
+- Shared media records are not duplicated for each user.
+- Titles are not globally unique.
+- User-specific information belongs in `UserMedia`.
 
-## 5.2 MediaCreators
-
-Connects creators to media items.
-
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `MediaID` | INTEGER | NOT NULL, FK → Media | Media item |
-| `CreatorID` | INTEGER | NOT NULL, FK → Creators | Creator |
-| `Role` | TEXT | NOT NULL | Creator's role |
-| `CreditOrder` | INTEGER | NULL | Optional display order |
-
-**Primary key:** `(MediaID, CreatorID, Role)`
-
-### Rules
-
-- A media item can have multiple creators.
-- A creator can be associated with multiple media items.
-- The same creator can have multiple roles for the same media item.
-- Roles are free-form text.
-
-Examples:
-- Author
-- Director
-- Developer
-- Publisher
-- Composer
-- Original Creator
-
-`CreditOrder` controls presentation order when provided.
+Soft-deleting shared media hides it from the normal shared catalog. Existing personal entries remain stored.
 
 ---
 
-# 6. Genre Tables
+# 5. Personal Catalog Tables
 
-## 6.1 Genres
+## 5.1 UserMedia
 
-Stores globally available genres.
-
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `GenreID` | INTEGER | PRIMARY KEY | Unique genre identifier |
-| `Name` | TEXT | NOT NULL | Genre name |
-| `Description` | TEXT | NULL | Optional description |
-| `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
-
-### Rules
-
-- Genres are global.
-- Users cannot create custom genres in the initial implementation.
-- Active genre names must be unique.
-- Soft-deleted genre names may be reused.
-
-## 6.2 MediaGenres
-
-Connects media items to genres.
+Connects users to shared media and stores personal tracking information.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
-| `MediaID` | INTEGER | NOT NULL, FK → Media | Media item |
-| `GenreID` | INTEGER | NOT NULL, FK → Genres | Genre |
-
-**Primary key:** `(MediaID, GenreID)`
-
-A media item can have multiple genres, and each genre can apply to multiple media items.
-
----
-
-# 7. Personal Catalog Tables
-
-## 7.1 UserMedia
-
-Connects users to media items and stores personal tracking information.
-
-| Column | Type | Constraints | Description |
-|---|---|---|---|
-| `UserID` | INTEGER | NOT NULL, FK → Users | Owner |
-| `MediaID` | INTEGER | NOT NULL, FK → Media | Shared media item |
-| `MediaTypeID` | INTEGER | NOT NULL, FK → MediaTypes | User's selected media type |
+| `UserID` | INTEGER | NOT NULL, part of PK, FK → Users | Owner |
+| `MediaID` | INTEGER | NOT NULL, part of PK, FK → Media | Shared media item |
+| `MediaTypeID` | INTEGER | NOT NULL, FK → MediaTypes | Media type selected by the user |
 | `Status` | TEXT | NOT NULL, CHECK | Personal status |
 | `Rating` | REAL | NULL | Personal rating |
 | `Notes` | TEXT | NULL | Personal notes |
@@ -423,95 +309,241 @@ Connects users to media items and stores personal tracking information.
 | `DateStarted` | TEXT | NULL | Date started |
 | `DateFinished` | TEXT | NULL | Date finished |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
-| `DeletedAt` | TEXT | NULL | Timestamp when the personal entry was soft-deleted |
-| `IsArchived` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Archive flag, independent of soft deletion |
+| `DeletedAt` | TEXT | NULL | Soft-deletion timestamp |
+| `IsArchived` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Archive flag |
 
 **Primary key:** `(UserID, MediaID)`
 
 ### Status values
 
-Initially supported statuses:
+The database permits:
 
-- Planned
-- In Progress
-- Completed
-- On Hold
-- Dropped
-
-The database should enforce these values through a `CHECK` constraint.
+- `Planned`
+- `In Progress`
+- `Completed`
+- `On Hold`
+- `Dropped`
 
 ### Personal media type selection
 
-`UserMedia.MediaTypeID` may reference:
-
-1. A global default media type.
-2. A custom media type owned by the same user.
-
-It must never reference another user's custom type directly.
-
-Public types must be imported before they can be selected.
-
-The user's selected media type is independent of the shared
-media item's global media type.
-
-This allows different users to classify the same shared media
-item differently without modifying the shared catalog record.
-
-Personal attribute values are associated with the user's
-selected media type, not necessarily the shared media item's
-global media type.
+A user's selected media type may be global or owned by that user. It cannot directly reference another user's media
+type.
 
 ### Personal information
 
-- Ratings and notes are private to the user.
+- Ratings and notes belong to the user.
 - Favorite and wishlist flags are independent of status.
-- A user can wishlist an item without marking it as Planned.
-- Progress information is stored through custom attribute values rather than media-specific columns.
+- A user may wishlist an item without setting its status to Planned.
+- Personal attribute values are stored in `UserMediaAttributeValues`.
 
 ### Archiving
 
-Archiving is a separate state from soft deletion. Setting `IsArchived` to `1` hides the personal entry from the normal Library view and makes it available in the user's Archives view. Setting it back to `0` restores the entry to the normal Library view.
+Archiving is independent of deletion.
 
-Archiving affects only the user's `UserMedia` entry. It does not modify the shared `Media` record or another user's entry.
-
-`IsArchived` and `IsDeleted` are independent flags. An archived entry can subsequently be soft-deleted. Restoring that entry from Recently Deleted clears its deletion state but preserves its archive state.
+- `IsArchived = 1` marks the entry as archived.
+- `IsArchived = 0` returns it to the normal active Library state.
+- Archiving affects only the user's personal entry.
+- An archived entry can also be soft-deleted.
+- Restoring a deleted entry preserves its archive state.
 
 ### Soft deletion
 
-Soft-deleting a personal entry hides it from normal personal catalog views and records the deletion timestamp in `DeletedAt`.
+When `IsDeleted` changes, a trigger updates `DeletedAt`:
 
-It does not delete the shared media record or other users' entries. Soft deletion is independent of archiving.
+- Setting `IsDeleted` to 1 records the deletion timestamp.
+- Restoring the entry clears `DeletedAt`.
 
-## 7.2 UserMediaAttributeValues
+## 5.2 UserMediaAttributeValues
 
-Stores personal values for custom media type attributes.
+Stores custom attribute values for a user's personal media entry.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
-| `UserID` | INTEGER | NOT NULL | User |
-| `MediaID` | INTEGER | NOT NULL | Media item |
-| `AttributeID` | INTEGER | NOT NULL, FK → MediaTypeAttributes | Attribute definition |
-| `Value` | TEXT | NULL | Stored value |
+| `UserID` | INTEGER | NOT NULL, part of PK | User |
+| `MediaID` | INTEGER | NOT NULL, part of PK | Media item |
+| `AttributeID` | INTEGER | NOT NULL, part of PK, FK → MediaTypeAttributes | Attribute |
+| `Value` | TEXT | NULL | Stored attribute value |
 
 **Primary key:** `(UserID, MediaID, AttributeID)`
 
-**Foreign key:** `(UserID, MediaID)` references `UserMedia(UserID, MediaID)`.
+**Composite foreign key:** `(UserID, MediaID)` references `UserMedia(UserID, MediaID)`.
 
 ### Rules
 
-- Attribute values are personal.
-- One user cannot see another user's attribute values.
-- Values are stored as TEXT initially.
-- The application's data layer validates values according to the attribute's declared data type.
-- Existing values are retained when a user changes their selected media type.
-- Values for inactive attributes are not shown in the normal interface.
-- If the user switches back to the previous type, the old values become visible again.
+- Attribute values belong to a particular user's media entry.
+- Each value references a media type attribute.
+- A trigger validates that the attribute belongs to the media type currently selected by the user's active `UserMedia`
+  entry.
+- Values are stored as TEXT. The associated attribute's `DataType` determines how the application interprets and
+  validates the value.
 
-When writing a new value, the application must ensure that the attribute belongs to the media type currently selected for that user's entry.
+---
 
-A database trigger can enforce this rule for inserts and updates to attribute values.
+# 6. Creator Tables
 
-Changing `UserMedia.MediaTypeID` must not automatically delete or invalidate previously stored values.
+## 6.1 Creators
+
+Stores global and user-owned creator records.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `CreatorID` | INTEGER | PRIMARY KEY | Unique creator identifier |
+| `UserID` | INTEGER | NULL, FK → Users | Owner; NULL identifies a global creator |
+| `SourceCreatorID` | INTEGER | NULL, self-FK | Live link to imported source creator |
+| `SourceUserID` | INTEGER | NULL | Historical source owner identifier |
+| `SourceUserName` | TEXT | NULL | Historical source username |
+| `SourceCreatorName` | TEXT | NULL | Historical source creator name |
+| `Name` | TEXT | NOT NULL | Creator name |
+| `Description` | TEXT | NULL | Description |
+| `IsPublic` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether other users may discover and import the creator |
+| `IsSyncEnabled` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether synchronization is enabled for this imported copy |
+| `SyncedName` | TEXT | NULL | Name snapshot from the last successful synchronization |
+| `SyncedDescription` | TEXT | NULL | Description snapshot from the last successful synchronization |
+| `CreatedAt` | TEXT | NULL | Creation timestamp |
+| `UpdatedAt` | TEXT | NULL | Last modification timestamp |
+| `LastSyncedAt` | TEXT | NULL | Last synchronization timestamp |
+| `DeletedAt` | TEXT | NULL | Soft-deletion timestamp |
+| `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
+
+### Ownership and visibility
+
+- A global creator has `UserID IS NULL`.
+- A user-owned creator has a non-NULL `UserID`.
+- Global creators cannot be public or imported from another creator.
+- User-owned creators may be public or private.
+- Users may associate global creators or their own creators with personal media entries.
+- Public creators may be imported as independent user-owned copies.
+
+### Import provenance
+
+Imported creators retain source identifiers and historical source attribution.
+
+The source validation triggers require a linked source to be active, public, and owned by another user.
+
+When a source becomes private or is soft-deleted, the unlinking trigger:
+
+- Clears `SourceCreatorID` on dependent imports.
+- Sets `IsSyncEnabled` to 0.
+- Preserves historical source information.
+
+### Synchronization fields
+
+`IsSyncEnabled`, `SyncedName`, `SyncedDescription`, and `LastSyncedAt` provide metadata for a synchronization workflow.
+
+These fields do not, by themselves, implement a complete synchronization service. Application logic must define how
+source changes are applied and how local edits are protected.
+
+### Uniqueness
+
+- Active global creator names are unique.
+- Active user-owned creator names are unique per user.
+- Active imports of the same source creator are restricted by the corresponding unique index.
+
+## 6.2 UserMediaCreators
+
+Connects creators to a user's personal media entry.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `UserID` | INTEGER | NOT NULL, part of PK | User |
+| `MediaID` | INTEGER | NOT NULL, part of PK | Media item |
+| `CreatorID` | INTEGER | NOT NULL, part of PK, FK → Creators | Creator |
+| `Role` | TEXT | NOT NULL, part of PK | Creator's role |
+| `CreditOrder` | INTEGER | NULL | Optional display order |
+
+**Primary key:** `(UserID, MediaID, CreatorID, Role)`
+
+**Composite foreign key:** `(UserID, MediaID)` references `UserMedia(UserID, MediaID)`.
+
+### Rules
+
+- A personal media entry can have multiple creators.
+- A creator can be associated with multiple personal media entries.
+- The same creator may have multiple roles for one entry.
+- Roles are free-form text.
+- `CreditOrder` controls presentation order when supplied.
+- The creator must be active and either global or owned by the same user.
+- The associated `UserMedia` entry must be active.
+
+Examples of roles include Author, Director, Developer, Publisher, Composer, and Original Creator.
+
+---
+
+# 7. Genre Tables
+
+## 7.1 Genres
+
+Stores global and user-owned genres.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `GenreID` | INTEGER | PRIMARY KEY | Unique genre identifier |
+| `UserID` | INTEGER | NULL, FK → Users | Owner; NULL identifies a global genre |
+| `SourceGenreID` | INTEGER | NULL, self-FK | Live link to imported source genre |
+| `SourceUserID` | INTEGER | NULL | Historical source owner identifier |
+| `SourceUserName` | TEXT | NULL | Historical source username |
+| `SourceGenreName` | TEXT | NULL | Historical source genre name |
+| `Name` | TEXT | NOT NULL | Genre name |
+| `Description` | TEXT | NULL | Description |
+| `IsPublic` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether other users may import the genre |
+| `IsSyncEnabled` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Whether synchronization is enabled for this imported copy |
+| `SyncedName` | TEXT | NULL | Name snapshot from the last successful synchronization |
+| `SyncedDescription` | TEXT | NULL | Description snapshot from the last successful synchronization |
+| `CreatedAt` | TEXT | NULL | Creation timestamp |
+| `UpdatedAt` | TEXT | NULL | Last modification timestamp |
+| `LastSyncedAt` | TEXT | NULL | Last synchronization timestamp |
+| `DeletedAt` | TEXT | NULL | Soft-deletion timestamp |
+| `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
+
+### Ownership and visibility
+
+- Global genres have `UserID IS NULL`.
+- User-created genres have a non-NULL `UserID`.
+- User-owned genres may be public or private.
+- Users may associate global genres or their own genres with personal media entries.
+- Public genres may be imported as independent copies.
+- Another user's genre is not directly attached to a personal media entry.
+
+### Import provenance and unlinking
+
+Imported genres retain source IDs and historical source attribution.
+
+The source validation triggers require a linked source to be active, public, and owned by another user.
+
+When a source becomes private or is soft-deleted, the unlinking trigger clears `SourceGenreID` and disables
+synchronization on dependent imports. Historical source information remains.
+
+### Synchronization fields
+
+The synchronization-related fields provide metadata for a future application-level synchronization workflow. They do not
+constitute a complete synchronization service.
+
+### Uniqueness
+
+- Active global genre names are unique.
+- Active user-owned genre names are unique per user.
+- Active imports of the same source genre are restricted by the corresponding unique index.
+
+## 7.2 UserMediaGenres
+
+Connects genres to a user's personal media entry.
+
+| Column | Type | Constraints | Description |
+|---|---|---|---|
+| `UserID` | INTEGER | NOT NULL, part of PK | User |
+| `MediaID` | INTEGER | NOT NULL, part of PK | Media item |
+| `GenreID` | INTEGER | NOT NULL, part of PK, FK → Genres | Genre |
+
+**Primary key:** `(UserID, MediaID, GenreID)`
+
+**Composite foreign key:** `(UserID, MediaID)` references `UserMedia(UserID, MediaID)`.
+
+### Rules
+
+- A personal media entry may have multiple genres.
+- A genre may be associated with multiple personal media entries.
+- The genre must be active and either global or owned by the same user.
+- The associated `UserMedia` entry must be active.
 
 ---
 
@@ -521,36 +553,19 @@ Changing `UserMedia.MediaTypeID` must not automatically delete or invalidate pre
 
 Defines attributes belonging to media types.
 
-Examples:
-
-**Video Game**
-- Platform
-- Developer
-- Publisher
-- Multiplayer
-- Engine
-
-**Board Game**
-- Player Count
-- Minimum Age
-- Play Time
-
-**Book**
-- Page Count
-- ISBN
-- Language
+Examples include Platform, Developer, Publisher, Multiplayer, Page Count, ISBN, Runtime, and Language.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `AttributeID` | INTEGER | PRIMARY KEY | Unique attribute identifier |
 | `MediaTypeID` | INTEGER | NOT NULL, FK → MediaTypes | Owning media type |
-| `BaseAttributeID` | INTEGER | NULL | Default attribute being customized |
-| `BaseAttributeName` | TEXT | NULL | Historical name of the customized base attribute |
-| `SourceAttributeID` | INTEGER | NULL | Original imported attribute |
-| `SourceUserID` | INTEGER | NULL | Historical original creator identifier |
-| `SourceUserName` | TEXT | NULL | Historical original creator name snapshot |
-| `OriginalAttributeID` | INTEGER | NULL | Historical identifier of the original attribute |
-| `OriginalAttributeName` | TEXT | NULL | Historical name of the original attribute
+| `BaseAttributeID` | INTEGER | NULL | Attribute being customized from a base type |
+| `BaseAttributeName` | TEXT | NULL | Historical base attribute name |
+| `SourceAttributeID` | INTEGER | NULL | Live link to imported source attribute |
+| `OriginalAttributeID` | INTEGER | NULL | Historical original attribute identifier |
+| `OriginalAttributeName` | TEXT | NULL | Historical original attribute name |
+| `SourceUserID` | INTEGER | NULL | Historical source owner identifier |
+| `SourceUserName` | TEXT | NULL | Historical source username |
 | `Name` | TEXT | NOT NULL | Attribute name |
 | `Description` | TEXT | NULL | Attribute description |
 | `DataType` | TEXT | NOT NULL, CHECK | Value data type |
@@ -560,27 +575,49 @@ Examples:
 
 ### Supported data types
 
-Initially:
+- `TEXT`
+- `INTEGER`
+- `REAL`
+- `BOOLEAN`
+- `DATE`
+- `URL`
 
-- TEXT
-- INTEGER
-- REAL
-- BOOLEAN
-- DATE
-- URL
+### Attribute lineage
 
-The application validates values according to these definitions.
+An attribute may be:
+
+- An original attribute defined for a media type.
+- A customized attribute based on an attribute from a global base media type.
+- An imported attribute copied from a source media type.
+
+`BaseAttributeID` and `BaseAttributeName` identify the customized base attribute.
+
+`SourceAttributeID` identifies a live imported source attribute.
+
+`OriginalAttributeID` and `OriginalAttributeName` preserve historical original-attribute information.
+
+The table CHECK constraint prevents an attribute from simultaneously having both a base attribute reference and a live
+source attribute reference.
+
+### Historical information
+
+Historical IDs and names are retained separately from live source links.
+
+Triggers validate attribute lineage and historical information. An imported attribute must retain an original attribute
+name, a customized attribute must retain a base attribute name, and historical ID/name pairs must remain consistent.
+
+When a source media type becomes private or is soft-deleted, the media-type unlinking trigger clears matching
+`SourceAttributeID` references. Historical attribution remains.
 
 ### Rules
 
 - Every attribute belongs to exactly one media type.
-- Active attribute names must be unique within their media type.
-- Attributes are copied when a media type is imported.
+- Active attribute names are unique within their media type.
+- Attributes can be copied when a media type is customized or imported.
 - Copied attributes receive new IDs.
 - Users can independently edit their copied attributes.
-- Private media types and their attributes remain private.
-- Imported attribute definitions retain historical source attribution where available.
-- Attribute values are not deleted merely because an attribute definition is soft-deleted.
+- Attribute values are stored separately for each user's media entry.
+- Soft-deleting an attribute does not automatically delete existing values.
 
 ---
 
@@ -588,25 +625,27 @@ The application validates values according to these definitions.
 
 ## 9.1 Collections
 
-Stores user-created personal collections.
+Stores personal collections owned by users.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
 | `CollectionID` | INTEGER | PRIMARY KEY | Unique collection identifier |
 | `UserID` | INTEGER | NOT NULL, FK → Users | Owner |
 | `Name` | TEXT | NOT NULL | Collection name |
-| `Description` | TEXT | NULL | Optional description |
+| `Description` | TEXT | NULL | Description |
 | `CreatedAt` | TEXT | NULL | Creation timestamp |
 | `UpdatedAt` | TEXT | NULL | Last modification timestamp |
+| `DeletedAt` | TEXT | NULL | Soft-deletion timestamp |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
 
 ### Rules
 
 - Collections belong to individual users.
-- Collections are private in the initial implementation.
-- Active collection names must be unique per user.
-- Different users can have collections with identical names.
+- Collections are private in the current design.
+- Active collection names are unique per user.
+- Different users may use the same collection name.
 - Soft-deleting a collection preserves its memberships.
+- A trigger maintains `DeletedAt` when `IsDeleted` changes.
 
 ## 9.2 CollectionMedia
 
@@ -614,18 +653,13 @@ Connects media items to collections.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
-| `CollectionID` | INTEGER | NOT NULL, FK → Collections | Collection |
-| `MediaID` | INTEGER | NOT NULL, FK → Media | Media item |
+| `CollectionID` | INTEGER | NOT NULL, part of PK, FK → Collections | Collection |
+| `MediaID` | INTEGER | NOT NULL, part of PK, FK → Media | Shared media item |
 | `DisplayOrder` | INTEGER | NULL | Optional ordering |
 
 **Primary key:** `(CollectionID, MediaID)`
 
-### Rules
-
-- A collection can contain multiple media items.
-- A media item can belong to multiple collections.
-- Removing a media item from a collection deletes only the association.
-- It does not delete the media item itself.
+Removing a membership deletes only the association. It does not delete the media item.
 
 ---
 
@@ -637,30 +671,22 @@ Defines available relationship categories.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
-| `RelationshipTypeID` | INTEGER | PRIMARY KEY | Unique relationship type |
+| `RelationshipTypeID` | INTEGER | PRIMARY KEY | Unique relationship type identifier |
 | `Name` | TEXT | NOT NULL | Relationship name |
 | `Description` | TEXT | NULL | Explanation |
 | `IsDeleted` | INTEGER | NOT NULL, DEFAULT 0, CHECK | Soft-deletion flag |
 
-Examples:
+Examples include Sequel, Prequel, Remake, Remaster, Adaptation, Spin-off, Part of Series, Track On, and Cover Of.
 
-- Sequel
-- Prequel
-- Remake
-- Remaster
-- Adaptation
-- Spin-off
-- Part of Series
-
-Active relationship type names must be unique.
+Active relationship type names are unique.
 
 ## 10.2 MediaRelationships
 
-Connects related media items.
+Connects related shared media items.
 
 | Column | Type | Constraints | Description |
 |---|---|---|---|
-| `MediaRelationshipID` | INTEGER | PRIMARY KEY | Unique relationship |
+| `MediaRelationshipID` | INTEGER | PRIMARY KEY | Unique relationship identifier |
 | `MediaID` | INTEGER | NOT NULL, FK → Media | Source media |
 | `RelatedMediaID` | INTEGER | NOT NULL, FK → Media | Target media |
 | `RelationshipTypeID` | INTEGER | NOT NULL, FK → RelationshipTypes | Relationship type |
@@ -668,70 +694,69 @@ Connects related media items.
 ### Rules
 
 - Relationships are directional.
-- Each relationship is stored once.
-- The application can interpret the inverse relationship when necessary.
 - A media item cannot relate to itself.
-- The same pair of media items may have multiple relationship types.
+- The same pair may have multiple relationship types.
 - Duplicate relationships of the same type and direction are prohibited.
+- Cycles are allowed in the general relationship graph.
+- Application traversal should track visited media IDs to avoid repeatedly processing the same items.
 
-Use a unique constraint on:
-
-`(MediaID, RelatedMediaID, RelationshipTypeID)`
-
-### Cycles
-
-Cycles are allowed in the general relationship graph.
-
-Application traversal must track visited media IDs to avoid repeatedly processing the same items.
-
-If a future relationship type requires a strict hierarchy, additional cycle prevention can be introduced for that type.
+The table has a unique constraint on `(MediaID, RelatedMediaID, RelationshipTypeID)` and a CHECK constraint preventing
+self-relationships.
 
 ---
 
 # 11. Cross-Table Integrity Rules
 
-Some rules involve multiple tables and cannot be enforced by ordinary column constraints alone.
+The database uses triggers for rules that cannot be expressed adequately through ordinary table constraints.
 
-The database and application must enforce the following.
+### 11.1 Media type lineage
 
-## 11.1 Global media type restriction
+- A customized type must reference an appropriate global base type.
+- An imported type must reference an appropriate user-owned source type.
+- Historical source information is stored separately from live source references.
+- A source becoming private or soft-deleted unlinks dependent imports.
+- Historical source information remains after unlinking.
 
-`Media.MediaTypeID` must reference a global media type.
+### 11.2 Shared media type restriction
 
-A trigger should reject attempts to assign a user-owned type to shared media.
+Shared `Media` records reference media types through `MediaTypeID`. The application and database integrity rules must
+preserve the distinction between shared media types and user-owned media type customizations.
 
-## 11.2 Personal media type ownership
+### 11.3 Personal media type ownership
 
-`UserMedia.MediaTypeID` must reference either:
+`UserMedia.MediaTypeID` must reference an active global media type or a type owned by that user. Triggers validate the
+applicable ownership restrictions.
 
-- A global type, where `MediaTypes.UserID IS NULL`.
-- A type owned by the same user, where `MediaTypes.UserID = UserMedia.UserID`.
+### 11.4 Attribute ownership and lineage
 
-A trigger should enforce this rule when inserting or changing a `UserMedia` entry.
+- An attribute belongs to one media type.
+- An attribute cannot be moved to another media type after creation.
+- Base and source attributes must belong to the appropriate parent media types.
+- Historical lineage information must remain consistent.
+- Imported and customized attributes retain their respective historical names.
 
-## 11.3 Attribute value validity
+### 11.5 Attribute value validity
 
-A newly inserted or modified attribute value must reference an attribute belonging to the user's currently selected media type.
+A newly inserted or updated attribute value must reference an active attribute belonging to the media type selected by
+the user's active `UserMedia` entry.
 
-Use a trigger to validate new assignments.
+Existing values are not automatically deleted when the selected media type changes.
 
-Do not apply this validation retroactively when a user's selected media type changes, because existing values must remain stored for possible future reuse.
+### 11.6 Creator and genre ownership
 
-## 11.4 Imported type independence
+A creator or genre association must reference an active global record or a record owned by the same user. Its
+`UserMedia` parent entry must also be active.
 
-Imported media types and attributes must not have cascading dependencies on their original source records.
+### 11.7 Creator and genre imports
 
-When a source becomes private or is soft-deleted:
-- Unlink imported copies.
-- Preserve historical attribution.
-- Preserve imported definitions and values.
-- Disable future synchronization if synchronization is eventually implemented.
+A linked imported creator or genre must reference an active, public record owned by another user.
 
-## 11.5 Soft deletion
+When a source becomes private or is soft-deleted, dependent imports are unlinked and synchronization is disabled while
+historical source attribution is retained.
 
-Soft deletion must not break foreign keys or automatically remove dependent data.
+### 11.8 Ownership immutability
 
-Permanent deletion must be explicitly checked against all dependent records.
+Triggers prevent changing the owner of existing media types, creators, and genres.
 
 ---
 
@@ -739,416 +764,279 @@ Permanent deletion must be explicitly checked against all dependent records.
 
 ## 12.1 General behavior
 
-Entity tables use:
+Soft deletion hides a record from normal application queries while preserving its references.
 
-`IsDeleted INTEGER NOT NULL DEFAULT 0 CHECK (IsDeleted IN (0, 1))`
+Where a table has a `DeletedAt` field, its trigger or application logic maintains the timestamp when the deletion state
+changes.
 
-When a record is soft-deleted:
-
-1. Set `IsDeleted` to `1`.
-2. Hide it from normal application queries.
-3. Preserve its existing references.
-4. Retain it while dependent records exist.
-5. Allow restoration while the record remains present.
-
-Normal queries should explicitly filter out deleted records.
+Normal application queries must explicitly filter out deleted records.
 
 ## 12.2 Tables with soft deletion
 
-- Users
-- MediaTypes
-- Media
-- Creators
-- Genres
-- Collections
-- RelationshipTypes
-- MediaTypeAttributes
+- `Users`
+- `MediaTypes`
+- `Media`
+- `UserMedia`
+- `Collections`
+- `Creators`
+- `Genres`
+- `RelationshipTypes`
+- `MediaTypeAttributes`
 
-Junction tables generally do not need `IsDeleted`. Removing an association can physically delete its junction row without deleting either associated entity.
-
-`MediaRelationships` is an entity-like association with its own primary key; whether individual relationships need soft deletion can be revisited if the application needs restoration of removed relationships. The initial design does not require it.
+Junction tables generally do not need `IsDeleted`. Removing an association can delete its junction row without deleting
+either associated entity.
 
 ## 12.3 Permanent deletion
 
-Permanent deletion is permitted only when dependent records have been addressed.
+Permanent deletion is allowed only after dependent records have been addressed.
 
-Use foreign-key restrictions to prevent accidental deletion of referenced records.
+Foreign-key restrictions prevent deleting referenced records accidentally. The application should perform cleanup
+explicitly and in a safe order.
 
-The application should perform cleanup explicitly and in a safe order.
-
-## 12.4 Special deletion behavior
+## 12.4 Special behavior
 
 **Shared media**
-- Soft deletion hides the shared record.
-- Personal catalog entries and personal information remain.
-- Permanent deletion waits until all references have been addressed.
 
-**Custom media types**
-- Soft deletion prevents new selection.
-- Existing personal catalog entries may continue referencing the type.
-- The type and its attributes remain available to preserve existing data.
-- Reassignment is necessary before permanent deletion when references remain.
+- Soft deletion hides the shared record.
+- Personal entries and their personal data remain stored.
+
+**User media entries**
+
+- Soft deletion hides the user's entry.
+- `DeletedAt` records when it was deleted.
+- Restoring the entry clears `DeletedAt`.
+- Archive state is independent and is preserved.
+
+**Media types**
+
+- Soft deletion prevents normal use of the type.
+- Existing entries and attributes remain until explicitly reassigned or cleaned up.
+- A source becoming private or deleted unlinks dependent imports.
+
+**Creators and genres**
+
+- Soft deletion hides the source record.
+- Existing imported copies are unlinked from the source.
+- Historical attribution is preserved.
+- Dependent user associations remain unless explicitly removed.
 
 **Attributes**
+
 - Soft deletion hides the attribute from normal use.
 - Existing values remain stored.
-- Restoring the attribute makes its previous values available again.
 
 **Collections**
+
 - Soft deletion hides the collection.
-- Membership records remain until the collection is permanently deleted or memberships are explicitly removed.
+- Memberships remain until explicitly removed or the collection is permanently deleted.
 
 **Users**
-When an account is permanently deleted, remove that user's personal data, including:
-- Their `UserMedia` entries.
-- Their personal attribute values.
-- Their collections and collection memberships.
-- Their owned custom media types and associated attribute definitions.
 
-Do not delete shared media, creators, genres, or relationship types simply because a user account is deleted.
-
-Do not delete other users' imported copies.
+- Account cleanup must explicitly address the user's personal records and owned data before permanent deletion.
 
 ---
 
-# 13. Foreign-Key Deletion Policy
+# 13. Indexes
 
-Use `ON DELETE RESTRICT` for ordinary entity relationships unless a specific exception is deliberately documented.
+Indexes are defined separately in `02_create_indexes.sql`.
 
-This ensures that physical deletion cannot silently destroy dependent records.
+They support lookup performance and enforce uniqueness rules.
 
-Examples:
+The index definitions include:
 
-| Parent | Child | Policy |
-|---|---|---|
-| Users | UserMedia | RESTRICT |
-| Users | Collections | RESTRICT |
-| Users | MediaTypes | RESTRICT |
-| Media | UserMedia | RESTRICT |
-| Media | MediaCreators | RESTRICT |
-| Media | MediaGenres | RESTRICT |
-| Media | CollectionMedia | RESTRICT |
-| Media | MediaRelationships | RESTRICT |
-| Creators | MediaCreators | RESTRICT |
-| Genres | MediaGenres | RESTRICT |
-| Collections | CollectionMedia | RESTRICT |
-| MediaTypes | MediaTypeAttributes | RESTRICT |
-| MediaTypes | UserMedia | RESTRICT |
-| MediaTypes | Media | RESTRICT |
-| MediaTypes | MediaTypes | RESTRICT |
-| MediaTypeAttributes | UserMediaAttributeValues | RESTRICT |
-| UserMedia | UserMediaAttributeValues | RESTRICT |
-| RelationshipTypes | MediaRelationships | RESTRICT |
+- Unique username and email indexes.
+- Unique active global and user-owned media type names.
+- Unique active customized media types per user and base type.
+- Unique active creator and genre names according to ownership.
+- Unique active imported creator and genre source relationships.
+- Unique active collection names per user.
+- Unique active relationship type names.
+- Unique active media type attribute names within each media type.
+- Lookup indexes for media types, creators, genres, personal media, collections, relationships, and attribute values.
 
-Active source relationships and historical attribution are handled
-separately.
-
-`MediaTypes.SourceMediaTypeID` is an active foreign key. When its
-source becomes private or is soft-deleted, a trigger unlinks the
-imported copies by setting this field to NULL.
-
-Historical attribution fields, including source-user and
-original-attribute identifiers, are not ordinary foreign keys.
-This allows imported definitions to retain their historical
-information independently of their original sources.
+The SQL index file is authoritative for exact index names, expressions, and filtering conditions.
 
 ---
 
-# 14. Uniqueness Rules
+# 14. Triggers
 
-Use ordinary unique constraints or partial unique indexes as appropriate.
+Triggers are defined separately in `03_create_triggers.sql`.
 
-| Table | Uniqueness rule |
+They enforce rules that require checking related records or maintaining dependent information.
+
+The current trigger set covers:
+
+- Media type ownership and lineage validation.
+- Media type source unlinking.
+- Creator and genre ownership immutability.
+- Creator and genre source validation and unlinking.
+- Creator and genre soft-deletion timestamps.
+- Personal media soft-deletion timestamps.
+- Personal media type ownership validation.
+- Collection soft-deletion timestamps.
+- Media type attribute ownership and lineage validation.
+- Historical attribute metadata consistency.
+- Personal attribute value validation.
+- Creator and genre association validation.
+
+The SQL trigger file is authoritative for the exact conditions and error behavior.
+
+---
+
+# 15. Default Seed Data
+
+Default records are inserted by `04_seed_defaults.sql`.
+
+The seed script uses existence checks to avoid inserting duplicate active defaults when it is executed again.
+
+## 15.1 Global media types
+
+The seed script creates 10 global media types:
+
+1. Video Game
+2. Book
+3. Movie
+4. Television Show
+5. Podcast
+6. Song
+7. Music Album
+8. Video
+9. Music Video
+10. Audiobook
+
+Global media types have `UserID IS NULL` and are not public user-owned records.
+
+## 15.2 Relationship types
+
+The seed script creates 14 global relationship types:
+
+1. Sequel
+2. Prequel
+3. Remake
+4. Remaster
+5. Adaptation
+6. Spin-off
+7. Part of Series
+8. Track On
+9. Alternate Version Of
+10. Cover Of
+11. Sampled From
+12. Remix Of
+13. Part Of Compilation
+14. Live Version Of
+
+## 15.3 Global genres
+
+The seed script creates 57 global genres across general media, video games, books, music, and podcasts.
+
+Genres are global defaults and do not have user ownership columns in the current schema.
+
+## 15.4 Default media type attributes
+
+The seed script creates 41 optional attributes across the 10 global media types.
+
+All default attributes have `IsRequired = 0`. Their `DisplayOrder` determines their presentation order.
+
+| Media type | Attributes in display order |
 |---|---|
-| Users | Username globally unique |
-| Users | Email globally unique |
-| MediaTypes | Active global names unique |
-| MediaTypes | Active user-owned names unique per user |
-| MediaTypes | One active shadow per user per default |
-| MediaTypeAttributes | Active names unique per media type |
-| Genres | Active names globally unique |
-| RelationshipTypes | Active names globally unique |
-| Collections | Active names unique per user |
-| MediaCreators | `(MediaID, CreatorID, Role)` |
-| MediaGenres | `(MediaID, GenreID)` |
-| UserMedia | `(UserID, MediaID)` |
-| UserMediaAttributeValues | `(UserID, MediaID, AttributeID)` |
-| CollectionMedia | `(CollectionID, MediaID)` |
-| MediaRelationships | `(MediaID, RelatedMediaID, RelationshipTypeID)` |
+| Video Game | Platform, Developer, Publisher, Engine, Multiplayer |
+| Book | ISBN, Page Count, Publisher, Language, Edition |
+| Movie | Runtime, Content Rating, Studio, Original Language |
+| Television Show | Season Count, Episode Count, Network, Streaming Service |
+| Podcast | Episode Count, Publisher, Language, Release Schedule |
+| Song | ISRC, Duration, Record Label, Language |
+| Music Album | Record Label, Track Count, Duration, Album Type |
+| Video | Duration, Resolution, Platform |
+| Music Video | Duration, Record Label, Resolution |
+| Audiobook | ISBN, Narrator, Publisher, Duration, Language |
 
-Soft-deleted entity names may generally be reused, except for usernames and email addresses, which remain reserved until permanent account deletion.
+The data types are selected according to the attribute:
 
-Media titles and creator names are not unique.
+- Text-based attributes use `TEXT`.
+- Counts and durations use `INTEGER`.
+- Multiplayer uses `BOOLEAN`.
 
----
+All default attributes are optional, allowing users to leave them blank.
 
-# 15. Indexing Strategy
+## 15.5 Creators
 
-SQLite automatically creates indexes for primary keys and unique constraints, but it does not automatically index every foreign-key column.
-
-Create indexes for frequently searched, joined, and filtered columns.
-
-Initial candidates:
-
-| Table                  | Index                      |
-|------------------------|----------------------------|
-| Collections            | UserID                     |
-| Creators               | Active creator name        |
-| Media                  | Active media title         |
-| Media                  | Media type ID              |
-| MediaCreators          | Creator ID                 |
-| MediaGenres            | Genre ID                   |
-| MediaRelationships     | RelatedMediaID             |
-| MediaRelationships     | RelationshipTypeID         |
-| MediaTypes             | Source media type ID       |
-| MediaTypeAttributes    | MediaTypeID                |
-| UserMedia              | Media ID                   |
-| UserMedia              | User ID and Status         |
-| UserMedia              | Active wishlisted entries  |
-| UserMedia              | Active archived entries    |
-| UserMediaAttributeValues | AttributeID              |
-| CollectionMedia        | Media ID                   |
-
-Use partial indexes for active records where appropriate.
-
-Avoid creating indexes that duplicate the coverage of existing primary-key or unique indexes.
-
-Indexes may be adjusted after implementation based on actual query patterns and performance.
+No default creator records are inserted by the current seed script.
 
 ---
 
-# 16. Date and Time Storage
+# 16. SQL Setup and File Organization
 
-SQLite does not have a dedicated DATE or DATETIME storage class.
+The database setup scripts are separated by responsibility.
 
-Store dates and timestamps as ISO 8601 TEXT values.
+| File | Responsibility |
+|---|---|
+| `01_create_tables.sql` | Creates the 14 database tables. |
+| `02_create_indexes.sql` | Creates indexes and uniqueness rules. |
+| `03_create_triggers.sql` | Creates database triggers. |
+| `04_seed_defaults.sql` | Inserts global default records and media type attributes. |
+| `migrations/` | Contains scripts for upgrading existing databases. |
 
-| Kind | Format | Example |
-|---|---|---|
-| Date | `YYYY-MM-DD` | `2026-11-30` |
-| UTC timestamp | `	YYYY-MM-DDTHH:MM:SSZ` | `2026-11-30T23:30:00Z` |
+### 16.1 New database setup
 
-### Rules
+Execute the setup files in this order, against the same database:
 
-- Store timestamps in UTC.
-- Convert timestamps to the user's local time for display.
-- Use Python date/datetime objects in application logic.
-- `ReleaseDate` is a date, not necessarily a timestamp.
-- `CreatedAt` may be NULL for preloaded records or records whose creation time was not recorded.
-- `UpdatedAt` remains NULL until the record is modified.
-- NULL timestamps do not, by themselves, establish whether a record is a default or custom record.
+1. `01_create_tables.sql`
+2. `02_create_indexes.sql`
+3. `03_create_triggers.sql`
+4. `04_seed_defaults.sql`
 
-The exact default behavior for `DateAdded` should be finalized during implementation. The intended meaning is the date the user added the item to their personal catalog.
+Foreign-key enforcement must be enabled.
 
----
+### 16.2 Existing databases
 
-# 17. Initial Default Data
+Existing databases must use the appropriate migration scripts rather than rerunning the table creation scripts.
 
-The database will include predefined global data.
+Always make a separate backup before applying a migration.
 
-Initial default media types should include at least:
+After a migration, verify referential integrity:
 
-- Video Game
-- Book
-- Film
-- Television Show
-- Podcast
-
-Initial relationship types should include:
-
-- Sequel
-- Prequel
-- Remake
-- Remaster
-- Adaptation
-- Spin-off
-- Part of Series
-
-Initial genres will be global and predefined.
-
-Default records should have NULL creation timestamps when no meaningful creation timestamp is available.
-
-When default data is introduced, it should be handled by a separate SQL script.
-
----
-
-# 18. Database Script Organization
-
-SQL scripts are the authoritative source of truth for the database schema.
-
-DBeaver is used to execute scripts, inspect tables and constraints, and generate ER diagrams. It is not the authoritative definition of the schema.
-
-### Current Script Organization
-
-The initial database implementation uses a single schema script:
-
-```text
-database/
-└── scripts/
-    └── 01_create_tables.sql
+```sql
+PRAGMA foreign_key_check;
 ```
 
-**01_create_tables.sql**
-- Create tables.
-- Define primary keys and foreign keys.
-- Define constraints.
-- Create indexes.
-- Define triggers.
-
-### Future Script Organization
-
-Additional scripts may be introduced as the project grows.
-
-Potential additions include:
-
-- `02_insert_default_data.sql` — Insert predefined global media types, relationship types, and genres.
-- Separate test scripts — Test database constraints, triggers, and other integrity rules.
-- Migration scripts — Apply changes to an existing database schema.
-
-Scripts should be separated when doing so provides a practical organizational or maintenance benefit.
-
-### General Rules
-
-- SQL scripts remain the authoritative database definition.
-- Changes to the database schema must be reflected in the appropriate SQL scripts.
-- Testing operations should remain separate from schema creation.
-- Database migrations should preserve existing user data whenever possible.
+The query should return no rows.
 
 ---
 
-# 19. Application Architecture
+# 17. Application-Level Design Notes
 
-The application should follow this general structure:
+The database schema supports multiple users even though the current application uses only the `Default` user.
 
-```text
-PySide6 GUI
-    |
-    v
-Application Logic
-    |
-    v
-Database Access Layer
-    |
-    v
-SQLite Database
-```
+The application is responsible for:
 
-### GUI
+- Obtaining or creating the `Default` user during startup.
+- Passing the active `UserID` to database operations.
+- Keeping user-specific queries scoped to that user.
+- Filtering soft-deleted records from normal views.
+- Interpreting and validating custom attribute values according to their data types.
+- Managing synchronization behavior for imported creators, genres, media types, and attributes.
+- Performing explicit cleanup before permanent deletion.
 
-Responsible for:
-- Displaying catalog information.
-- Accepting user input.
-- Showing personal tracking information.
-- Managing collections and custom media types.
-
-### Application logic
-
-Responsible for:
-- Validating user operations.
-- Enforcing application-level business rules.
-- Managing imports and copies.
-- Handling soft deletion and cleanup workflows.
-- Coordinating database transactions.
-
-### Database layer
-
-Responsible for:
-- Executing SQL operations.
-- Managing database connections and transactions.
-- Providing structured access to database records.
-- Relying on SQLite to enforce database constraints.
-
-The database layer must not depend on PySide6.
-
-### Validation
-
-Use database constraints whenever possible.
-
-Use application-level validation for rules involving dynamic metadata, such as validating an attribute value against its declared `DataType`.
-
-Critical cross-table rules should be enforced by the database as well where practical, so invalid data cannot enter through a different database access path.
-
-Database triggers should handle cross-table integrity rules that cannot be adequately enforced using ordinary constraints.
+The schema provides the relational structure and integrity constraints for these operations. It does not imply that
+every application-level workflow is already implemented.
 
 ---
 
-# 20. Deferred Features
+# 18. Schema Maintenance
 
-The following features are intentionally excluded from the initial implementation.
+This document describes the current database schema and its intended behavior.
 
-## 20.1 Imported media type synchronization
+When the schema changes:
 
-Imported types are independent copies.
+1. Update the corresponding SQL setup or migration scripts.
+2. Update this specification to match the actual table definitions and constraints.
+3. Update the entity-relationship diagram.
+4. Update the README and setup instructions if the execution process changes.
+5. Test table constraints, indexes, triggers, and foreign-key integrity.
+6. Verify that existing application functionality continues to work.
 
-Future synchronization may support:
-- Defining the default synchronization behavior for imported types.
-- Updating fields that the importing user has not modified.
-- Protecting locally modified fields.
-- Turning synchronization off.
-- Resetting individual fields to their source values.
-- Automatically disabling synchronization when the original source is deleted or made private.
-
-Synchronization should be implemented as a later milestone.
-
-The initial schema preserves enough source attribution and separation to support future development, but does not include synchronization tables or logic.
-
-## 20.2 Claiming ownership of imported types
-
-A future feature may allow a user to claim an imported copy as their own original work after it has been unlinked from its source.
-
-This is not required for the initial implementation.
-
-## 20.3 Other future extensions
-
-Potential future additions include:
-- Shared collections.
-- Custom genres.
-- More detailed creator information.
-- Additional media-specific data types.
-- More advanced account and authentication support.
-- More sophisticated media relationship rules.
-
-These features should not complicate the initial schema unnecessarily.
-
----
-
-# 21. Development and Implementation Rules
-
-This document is the reference for database and application development.
-
-Follow these rules:
-
-1. Design database tables according to this specification.
-2. Write SQL scripts as the authoritative schema definition.
-3. Use DBeaver to execute and inspect those scripts.
-4. Keep the database layer independent of the GUI.
-5. Enforce data integrity through foreign keys, database constraints, and triggers.
-6. Preserve user data when shared records are soft-deleted.
-7. Do not introduce cascading deletion that contradicts the deletion policy.
-8. Keep imported media types independent of their sources.
-9. Keep synchronization out of the initial implementation.
-10. Update this document whenever an approved design decision changes.
-
-If implementation reveals a problem with the specification, stop and resolve the design issue before silently changing the schema.
-
----
-
-# 22. Remaining Decisions
-
-The core relational design and database schema have been established. The following details remain open for future implementation or review:
-
-- **DateAdded:** Finalize its default behavior when a user adds media to their personal catalog.
-- **Initial genres:** Determine the predefined global genre list.
-- **Media relationship deletion:** Reconsider whether individual relationships need soft deletion if restoration becomes necessary.
-- **Index selection:** Review actual application queries and adjust indexes based on usage and performance.
-
-### Testing
-
-Database triggers are implemented in the schema. Trigger testing should use a separate test database to avoid modifying production data.
-
-Testing should use transactions and `ROLLBACK` where appropriate. Production triggers should remain enabled.
-
-These remaining decisions do not prevent implementation from proceeding.
+The SQL files are authoritative for the exact database definitions. This document explains their structure, purpose, and
+intended behavior.
 
 ---
 

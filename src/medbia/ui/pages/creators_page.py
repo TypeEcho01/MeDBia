@@ -1,30 +1,27 @@
-
 # ui/pages/creators_page.py
 
 from sqlalchemy import Engine
 
 from PySide6.QtCore import Qt, Signal, QPoint
 from PySide6.QtWidgets import (
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
-    QVBoxLayout,
     QHeaderView,
     QInputDialog,
     QMessageBox,
-    QMenu
+    QMenu,
 )
 
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
+
 from medbia.services.creator_service import (
     CreatorRecord,
     add_creator,
     get_creators,
     update_creator,
-    delete_creator
+    delete_creator,
 )
 
 
@@ -33,14 +30,13 @@ from medbia.services.creator_service import (
 class SortableTableWidgetItem(QTableWidgetItem):
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
-        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        self_value  = self.data(Qt.ItemDataRole.UserRole + 1)
         other_value = other.data(Qt.ItemDataRole.UserRole + 1)
 
         return self_value < other_value
 
 
 class CreatorsPage(BasePage):
-
     creator_updated: Signal = Signal()
 
     def __init__(self, engine: Engine) -> None:
@@ -49,70 +45,80 @@ class CreatorsPage(BasePage):
         self.engine: Engine = engine
 
         # --------------------------------
+        # Page Header
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-
-        title: QLabel = QLabel("Creators")
-        title.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        self.add_button: QPushButton = QPushButton("Add Creator")
+        self.add_button: QPushButton = self.create_action_button(
+            "Add Creator",
+            primary = True,
+        )
         self.add_button.clicked.connect(self.open_add_creator_dialog)
 
-        self.edit_button: QPushButton = QPushButton("Edit Creator")
+        self.edit_button: QPushButton = self.create_action_button(
+            "Edit Creator",
+        )
         self.edit_button.clicked.connect(self.open_edit_creator_dialog)
 
-        self.delete_button: QPushButton = QPushButton("Delete Creator")
+        self.delete_button: QPushButton = self.create_action_button(
+            "Delete Creator",
+        )
         self.delete_button.clicked.connect(self.open_delete_creator_dialog)
 
-        header_layout.addWidget(title)
-
-        header_layout.addStretch()
-
-        header_layout.addWidget(self.delete_button)
-        header_layout.addWidget(self.edit_button)
-        header_layout.addWidget(self.add_button)
-
-        self.layout.addLayout(header_layout)
+        self.add_page_header(
+            "Creators",
+            [
+                self.delete_button,
+                self.edit_button,
+                self.add_button,
+            ],
+        )
 
         # --------------------------------
+        # Search
 
-        self.search_input: QLineEdit = QLineEdit()
-        self.search_input.setPlaceholderText("Search creators...")
+        self.search_input = self.create_search_input(
+            "Search creators...",
+        )
         self.search_input.textChanged.connect(self.filter_creators)
 
         self.layout.addWidget(self.search_input)
 
         # --------------------------------
+        # Creators Table
 
-        self.creator_table: QTableWidget = QTableWidget()
-
-        self.creator_table.setColumnCount(2)
-        self.creator_table.setHorizontalHeaderLabels([
+        self.creator_table: QTableWidget = self.create_table([
             "Name",
             "Description",
         ])
 
-        self.creator_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.creator_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.creator_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
-
-        self.creator_table.verticalHeader().setVisible(False)
-
         header: QHeaderView = self.creator_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
 
-        self.creator_table.verticalHeader().setDefaultSectionSize(36)
+        header.setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.ResizeToContents,
+        )
+
+        header.setSectionResizeMode(
+            1,
+            QHeaderView.ResizeMode.Stretch,
+        )
+
+        self.creator_table.verticalHeader().setDefaultSectionSize(
+            Theme.DIMENSIONS["table_row_height"]
+        )
+
+        header.setMinimumHeight(
+            Theme.DIMENSIONS["table_header_height"]
+        )
+
+        header.setDefaultAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+
         self.creator_table.setSortingEnabled(True)
-        self.creator_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.creator_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
 
         self.creator_table.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
@@ -122,12 +128,9 @@ class CreatorsPage(BasePage):
             self.open_creator_context_menu
         )
 
-        header.setMinimumHeight(36)
-        header.setDefaultAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
-        )
-
         self.layout.addWidget(self.creator_table)
+
+        # --------------------------------
 
         self.creator_records: list[CreatorRecord] = []
 
@@ -141,7 +144,10 @@ class CreatorsPage(BasePage):
 
     # --------------------------------
 
-    def display_creators(self, creators: list[CreatorRecord]) -> None:
+    def display_creators(
+        self,
+        creators: list[CreatorRecord],
+    ) -> None:
         self.creator_table.setSortingEnabled(False)
         self.creator_table.setRowCount(len(creators))
 
@@ -153,9 +159,19 @@ class CreatorsPage(BasePage):
 
             for column_index, value in enumerate(values):
                 item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+
                 sort_value: str = value.casefold()
-                item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
-                self.creator_table.setItem(row_index, column_index, item)
+
+                item.setData(
+                    Qt.ItemDataRole.UserRole + 1,
+                    sort_value,
+                )
+
+                self.creator_table.setItem(
+                    row_index,
+                    column_index,
+                    item,
+                )
 
                 if (column_index == 0):
                     item.setData(
@@ -164,7 +180,11 @@ class CreatorsPage(BasePage):
                     )
 
         self.creator_table.setSortingEnabled(True)
-        self.creator_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.creator_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
+
     # --------------------------------
 
     def filter_creators(self) -> None:
@@ -174,8 +194,8 @@ class CreatorsPage(BasePage):
             creator
             for creator in self.creator_records
             if (
-                    (search_text in creator["name"].casefold())
-                    or (search_text in creator["description"].casefold())
+                search_text in creator["name"].casefold()
+                or search_text in creator["description"].casefold()
             )
         ]
 
@@ -235,6 +255,8 @@ class CreatorsPage(BasePage):
                 f"An error occurred while adding the creator:\n\n{error}",
             )
 
+    # --------------------------------
+
     def open_edit_creator_dialog(self) -> None:
         selected_row: int = self.creator_table.currentRow()
 
@@ -246,10 +268,14 @@ class CreatorsPage(BasePage):
             )
             return
 
-        creator_id: int = self.creator_table.item(
-            selected_row,
-            0,
-        ).data(Qt.ItemDataRole.UserRole)
+        creator_item: QTableWidgetItem | None = (
+            self.creator_table.item(selected_row, 0)
+        )
+
+        if (creator_item is None):
+            return
+
+        creator_id: int = creator_item.data(Qt.ItemDataRole.UserRole)
 
         creator: CreatorRecord = next(
             record
@@ -259,6 +285,7 @@ class CreatorsPage(BasePage):
 
         name: str
         accepted: bool
+
         name, accepted = QInputDialog.getText(
             self,
             "Edit Creator",
@@ -286,7 +313,7 @@ class CreatorsPage(BasePage):
             self,
             "Edit Creator",
             "Description:",
-            text = creator["description"],
+            creator["description"],
         )
 
         if (not accepted):
@@ -299,6 +326,7 @@ class CreatorsPage(BasePage):
                 name,
                 description.strip(),
             )
+
             self.creator_updated.emit()
 
             self.load_creators()
@@ -311,6 +339,8 @@ class CreatorsPage(BasePage):
                 f"An error occurred while updating the creator:\n\n{error}",
             )
 
+    # --------------------------------
+
     def open_delete_creator_dialog(self) -> None:
         selected_row: int = self.creator_table.currentRow()
 
@@ -322,10 +352,14 @@ class CreatorsPage(BasePage):
             )
             return
 
-        creator_id: int = self.creator_table.item(
-            selected_row,
-            0,
-        ).data(Qt.ItemDataRole.UserRole)
+        creator_item: QTableWidgetItem | None = (
+            self.creator_table.item(selected_row, 0)
+        )
+
+        if (creator_item is None):
+            return
+
+        creator_id: int = creator_item.data(Qt.ItemDataRole.UserRole)
 
         creator: CreatorRecord = next(
             record
@@ -364,7 +398,9 @@ class CreatorsPage(BasePage):
     # --------------------------------
 
     def open_creator_context_menu(self, position: QPoint) -> None:
-        item: QTableWidgetItem | None = self.creator_table.itemAt(position)
+        item: QTableWidgetItem | None = (
+            self.creator_table.itemAt(position)
+        )
 
         if (item is None):
             return
@@ -373,7 +409,7 @@ class CreatorsPage(BasePage):
 
         menu: QMenu = QMenu(self)
 
-        edit_action = menu.addAction("Edit Creator")
+        edit_action   = menu.addAction("Edit Creator")
         delete_action = menu.addAction("Delete Creator")
 
         selected_action = menu.exec(
@@ -385,6 +421,5 @@ class CreatorsPage(BasePage):
 
         elif (selected_action == delete_action):
             self.open_delete_creator_dialog()
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

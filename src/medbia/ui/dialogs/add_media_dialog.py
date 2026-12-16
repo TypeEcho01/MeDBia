@@ -319,13 +319,17 @@ class AddMediaDialog(QDialog):
 
         buttons: QDialogButtonBox = QDialogButtonBox()
 
-        buttons.addButton(
+        save_button: QPushButton = buttons.addButton(
             QDialogButtonBox.StandardButton.Save
         )
 
-        buttons.addButton(
+        cancel_button: QPushButton = buttons.addButton(
             QDialogButtonBox.StandardButton.Cancel
         )
+
+        for (button) in (save_button, cancel_button):
+            button.setFixedSize(100, 32)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
 
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)

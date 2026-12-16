@@ -2,7 +2,6 @@ erDiagram
     Users {
         INTEGER UserID PK
         TEXT Username
-        TEXT Email
         TEXT CreatedAt
         INTEGER IsDeleted
     }
@@ -34,34 +33,6 @@ erDiagram
         INTEGER IsDeleted
     }
 
-    Creators {
-        INTEGER CreatorID PK
-        TEXT Name
-        TEXT Description
-        TEXT CreatedAt
-        TEXT UpdatedAt
-        INTEGER IsDeleted
-    }
-
-    MediaCreators {
-        INTEGER MediaID PK, FK
-        INTEGER CreatorID PK, FK
-        TEXT Role PK
-        INTEGER CreditOrder
-    }
-
-    Genres {
-        INTEGER GenreID PK
-        TEXT Name
-        TEXT Description
-        INTEGER IsDeleted
-    }
-
-    MediaGenres {
-        INTEGER MediaID PK, FK
-        INTEGER GenreID PK, FK
-    }
-
     UserMedia {
         INTEGER UserID PK, FK
         INTEGER MediaID PK, FK
@@ -75,6 +46,62 @@ erDiagram
         TEXT DateStarted
         TEXT DateFinished
         INTEGER IsDeleted
+        TEXT DeletedAt
+        INTEGER IsArchived
+    }
+
+    Creators {
+        INTEGER CreatorID PK
+        INTEGER UserID FK
+        INTEGER SourceCreatorID FK
+        INTEGER SourceUserID
+        TEXT SourceUserName
+        TEXT SourceCreatorName
+        TEXT Name
+        TEXT Description
+        INTEGER IsPublic
+        INTEGER IsSyncEnabled
+        TEXT SyncedName
+        TEXT SyncedDescription
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        TEXT LastSyncedAt
+        TEXT DeletedAt
+        INTEGER IsDeleted
+    }
+
+    UserMediaCreators {
+        INTEGER UserID PK, FK
+        INTEGER MediaID PK, FK
+        INTEGER CreatorID PK, FK
+        TEXT Role PK
+        INTEGER CreditOrder
+    }
+
+    Genres {
+        INTEGER GenreID PK
+        INTEGER UserID FK
+        INTEGER SourceGenreID FK
+        INTEGER SourceUserID
+        TEXT SourceUserName
+        TEXT SourceGenreName
+        TEXT Name
+        TEXT Description
+        INTEGER IsPublic
+        INTEGER IsSyncEnabled
+        TEXT SyncedName
+        TEXT SyncedDescription
+        TEXT CreatedAt
+        TEXT UpdatedAt
+        TEXT LastSyncedAt
+        TEXT DeletedAt
+        INTEGER IsDeleted
+    }
+
+    UserMediaGenres {
+        INTEGER UserID PK, FK
+        INTEGER MediaID PK, FK
+        INTEGER GenreID PK, FK
     }
 
     Collections {
@@ -84,6 +111,7 @@ erDiagram
         TEXT Description
         TEXT CreatedAt
         TEXT UpdatedAt
+        TEXT DeletedAt
         INTEGER IsDeleted
     }
 
@@ -132,31 +160,27 @@ erDiagram
         TEXT Value
     }
 
-    Users o|--o{ MediaTypes : owns
-    MediaTypes o|--o{ MediaTypes : "base type"
-    MediaTypes o|--o{ MediaTypes : "source type"
-
-    MediaTypes ||--o{ Media : classifies
-
-    Media ||--o{ MediaCreators : has
-    Creators ||--o{ MediaCreators : contributes_to
-
-    Media ||--o{ MediaGenres : has
-    Genres ||--o{ MediaGenres : classifies
-
-    Users ||--o{ UserMedia : tracks
-    Media ||--o{ UserMedia : tracked_as
-    MediaTypes ||--o{ UserMedia : "user selected type"
-
-    Users ||--o{ Collections : owns
-    Collections ||--o{ CollectionMedia : contains
-    Media ||--o{ CollectionMedia : included_in
-
-    Media ||--o{ MediaRelationships : source
-    Media ||--o{ MediaRelationships : related
-    RelationshipTypes ||--o{ MediaRelationships : classifies
-
-    MediaTypes ||--o{ MediaTypeAttributes : defines
-
-    UserMedia ||--o{ UserMediaAttributeValues : has
-    MediaTypeAttributes ||--o{ UserMediaAttributeValues : defines
+    Users ||--o{ MediaTypes: owns
+    MediaTypes o|--o{ MediaTypes: "base type"
+    MediaTypes o|--o{ MediaTypes: "source type"
+    MediaTypes ||--o{ Media: classifies
+    Users ||--o{ UserMedia: tracks
+    Media ||--o{ UserMedia: tracked_as
+    MediaTypes ||--o{ UserMedia: "user selected type"
+    Users o|--o{ Creators: owns
+    Creators o|--o{ Creators: "source copy"
+    UserMedia ||--o{ UserMediaCreators: has
+    Creators ||--o{ UserMediaCreators: contributes_to
+    Users o|--o{ Genres: owns
+    Genres o|--o{ Genres: "source copy"
+    UserMedia ||--o{ UserMediaGenres: has
+    Genres ||--o{ UserMediaGenres: classifies
+    Users ||--o{ Collections: owns
+    Collections ||--o{ CollectionMedia: contains
+    Media ||--o{ CollectionMedia: included_in
+    Media ||--o{ MediaRelationships: source
+    Media ||--o{ MediaRelationships: related
+    RelationshipTypes ||--o{ MediaRelationships: classifies
+    MediaTypes ||--o{ MediaTypeAttributes: defines
+    UserMedia ||--o{ UserMediaAttributeValues: has
+    MediaTypeAttributes ||--o{ UserMediaAttributeValues: defines

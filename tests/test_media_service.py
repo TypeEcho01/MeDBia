@@ -9,7 +9,7 @@ from medbia.services.media_service import (
     archive_user_media,
     get_archived_user_media,
     get_user_media,
-    permanently_delete_user_media,
+    permanently_delete_archived_user_media, permanently_delete_user_media,
     restore_archived_user_media,
 )
 
@@ -175,25 +175,43 @@ class TestMediaService(unittest.TestCase):
                     (6, 1)
             """))
 
-            connection.execute(text("""
-                INSERT INTO UserMedia
-                    (UserID, MediaID, MediaTypeID, Status, IsDeleted)
+            connection.execute(
+                text(
+                    """
+                INSERT INTO UserMedia (
+                    UserID,
+                    MediaID,
+                    MediaTypeID,
+                    Status,
+                    Notes,
+                    Rating,
+                    IsDeleted,
+                    IsArchived,
+                    IsWishlisted
+                )
                 VALUES
-                    (1, 1, 1, 'Completed', 0),
-                    (1, 2, 2, 'Planned', 0),
-                    (1, 3, 1, 'Completed', 0),
-                    (1, 4, 2, 'Planned', 0),
-                    (1, 5, 1, 'Completed', 1),
-                    (2, 5, 1, 'In Progress', 0),
-                    (1, 6, 1, 'Completed', 1)
-            """))
+                    (1, 1, 1, 'Completed', 'Test notes', 9.5, 0, 0, 1),
+                    (1, 2, 2, 'Completed', NULL, NULL, 0, 0, 0),
+                    (1, 3, 1, 'Completed', NULL, NULL, 0, 0, 0),
+                    (1, 4, 2, 'Completed', NULL, NULL, 0, 0, 0),
+                    (1, 5, 1, 'Completed', NULL, NULL, 1, 0, 0),
+                    (2, 5, 1, 'Completed', NULL, NULL, 0, 0, 0),
+                    (1, 6, 1, 'Completed', NULL, NULL, 1, 0, 0)
+            """
+                    )
+                )
 
-            connection.execute(text("""
+            connection.execute(
+                text(
+                    """
                 INSERT INTO UserMediaAttributeValues
                     (UserID, MediaID, AttributeID, Value)
                 VALUES
+                    (1, 1, 1, 'Preserved attribute'),
                     (1, 6, 1, 'Test attribute')
-            """))
+            """
+                    )
+                )
 
             connection.execute(text("""
                 INSERT INTO CollectionMedia
@@ -280,6 +298,86 @@ class TestMediaService(unittest.TestCase):
         self.assertEqual(len(media), 1)
         self.assertEqual(media[0]["title"], "Dune")
         self.assertEqual(archived_media, [])
+
+    def test_cannot_archive_already_archived_media(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+
+        with self.assertRaises(ValueError):
+            archive_user_media(self.engine, 1, 1)
+
+    def test_cannot_archive_another_users_media(self) -> None:
+        with self.assertRaises(ValueError):
+            archive_user_media(self.engine, 1, 5)
+
+    def test_cannot_restore_non_archived_media(self) -> None:
+        with self.assertRaises(ValueError):
+            restore_archived_user_media(self.engine, 1, 1)
+
+    def test_archiving_preserves_user_media_data(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+
+        with self.engine.connect() as connection:
+            user_media = connection.execute(
+                text(
+                    """
+                    SELECT Notes, Rating, IsWishlisted
+                    FROM UserMedia
+                    WHERE UserID = 1
+                      AND MediaID = 1
+                """
+                    )
+            ).one()
+
+            attribute_value: str | None = connection.execute(
+                text(
+                    """
+                    SELECT Value
+                    FROM UserMediaAttributeValues
+                    WHERE UserID = 1
+                      AND MediaID = 1
+                      AND AttributeID = 1
+                """
+                    )
+            ).scalar_one_or_none()
+
+        self.assertEqual(user_media.Notes, "Test notes")
+        self.assertEqual(user_media.Rating, 9.5)
+        self.assertEqual(user_media.IsWishlisted, 1)
+        self.assertEqual(attribute_value, "Preserved attribute")
+
+    def test_permanently_deletes_archived_media(self) -> None:
+        archive_user_media(self.engine, 1, 1)
+
+        permanently_delete_archived_user_media(
+            self.engine,
+            1,
+            1,
+        )
+
+        with self.engine.connect() as connection:
+            user_media_count: int = connection.execute(
+                text(
+                    """
+                    SELECT COUNT(*)
+                    FROM UserMedia
+                    WHERE UserID = 1
+                      AND MediaID = 1
+                """
+                    )
+            ).scalar_one()
+
+            media_count: int = connection.execute(
+                text(
+                    """
+                    SELECT COUNT(*)
+                    FROM Media
+                    WHERE MediaID = 1
+                """
+                    )
+            ).scalar_one()
+
+        self.assertEqual(user_media_count, 0)
+        self.assertEqual(media_count, 0)
 
     # --------------------------------
 

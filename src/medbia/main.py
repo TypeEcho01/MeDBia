@@ -10,7 +10,7 @@ from medbia.database.connection import create_database_engine
 from medbia.services.user_service import get_default_user_id
 
 
-# ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+#  —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 def main() -> int:
     application: QApplication = QApplication()
@@ -24,12 +24,18 @@ def main() -> int:
     application.setApplicationVersion("0.1.0")
 
     engine: Engine = create_database_engine()
+
     user_id: int = get_default_user_id(engine)
 
-    window: MainWindow = MainWindow(engine, user_id)
+    window: MainWindow = MainWindow(
+        engine,
+        user_id,
+    )
+
     window.show()
 
     return_code: int
+
     try:
         return_code = application.exec()
     except (SystemExit, KeyboardInterrupt):
@@ -37,8 +43,9 @@ def main() -> int:
 
     return return_code
 
+
 if (__name__ == "__main__"):
     raise SystemExit(main())
 
 
-# ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+#  —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

@@ -3,9 +3,17 @@
 from sqlalchemy import Engine
 
 from PySide6.QtCore import QDate, Qt
-from PySide6.QtWidgets import QPushButton
+from PySide6.QtWidgets import (
+    QDialog,
+    QHBoxLayout,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from medbia.ui.dialogs.add_media_dialog import AddMediaDialog
+from medbia.ui.dialogs.media_details_dialog import MediaDetailsView
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
@@ -38,10 +46,15 @@ class EditMediaDialog(AddMediaDialog):
         self.status_input.setCurrentText(status)
 
         for creator, role in creators:
-            self.creator_list.addItem(f"{creator} — {role}")
+            self.creator_list.addItem(
+                f"{creator} — {role}"
+            )
 
         if (release_date):
-            date: QDate = QDate.fromString(release_date, "yyyy-MM-dd")
+            date: QDate = QDate.fromString(
+                release_date,
+                "yyyy-MM-dd",
+            )
 
             if (date.isValid()):
                 self.has_release_date.setChecked(True)
@@ -57,9 +70,14 @@ class EditMediaDialog(AddMediaDialog):
         # --------------------------------
         # View Details Button
 
-        self.notes_button: QPushButton = QPushButton("Open View Details")
+        self.notes_button: QPushButton = QPushButton(
+            "Open View Details"
+        )
+
         self.notes_button.setFixedSize(180, 32)
-        self.notes_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.notes_button.setCursor(
+            Qt.CursorShape.PointingHandCursor
+        )
 
         self.notes_button.setStyleSheet(
             """
@@ -84,15 +102,102 @@ class EditMediaDialog(AddMediaDialog):
             """
         )
 
-        # Insert above the Save / Cancel buttons.
+        # --------------------------------
+        # Stack Setup
 
-        main_layout = self.layout()
+        main_layout: QVBoxLayout = self.layout()
 
-        main_layout.insertWidget(
-            main_layout.count() - 1,
+        self.view_stack: QStackedWidget = QStackedWidget(self)
+
+        edit_page: QWidget       = QWidget()
+        edit_layout: QVBoxLayout = QVBoxLayout(edit_page)
+        edit_layout.setContentsMargins(0, 0, 0, 0)
+
+        # Move the existing AddMediaDialog contents into the edit page.
+        while (main_layout.count()):
+            item = main_layout.takeAt(0)
+
+            if (item is None):
+                continue
+
+            widget: QWidget | None = item.widget()
+            edit_layout.addWidget(widget)
+
+        # Insert the View Details button above Save / Cancel.
+        edit_layout.insertWidget(
+            edit_layout.count() - 1,
             self.notes_button,
             alignment = Qt.AlignmentFlag.AlignCenter,
         )
+        edit_layout.setSpacing(8)
+
+        self.view_stack.addWidget(edit_page)
+
+        main_layout.addWidget(self.view_stack)
+
+        self.edit_page: QWidget                    = edit_page
+        self.details_view: MediaDetailsView | None = None
+
+        self.notes_button.clicked.connect(self.show_details_view)
+
+    # --------------------------------
+
+    def show_details(
+        self,
+        details: dict,
+        creators: list[dict],
+        genres: list[str],
+        attributes: list[dict],
+        rating: float | None,
+        is_wishlisted: bool,
+        notes: str,
+    ) -> None:
+        if (self.details_view is not None):
+            self.view_stack.removeWidget(self.details_view)
+            self.details_view.deleteLater()
+
+        self.details_view = MediaDetailsView(
+            details,
+            creators,
+            genres,
+            attributes,
+            rating,
+            is_wishlisted,
+            notes,
+        )
+
+        self.details_view.edit_button.clicked.connect(
+            self.show_edit_view
+        )
+
+        self.details_view.close_button.clicked.connect(
+            self.reject
+        )
+
+        self.view_stack.addWidget(self.details_view)
+
+        self.show_details_view()
+
+    # --------------------------------
+
+    def show_details_view(self) -> None:
+        if (self.details_view is None):
+            return
+
+        self.setWindowTitle("Media Details")
+        self.view_stack.setCurrentIndex(1)
+
+    # --------------------------------
+
+    def show_edit_view(self) -> None:
+        if (self.view_stack.indexOf(self.edit_page) < 0):
+            return
+
+        self.setWindowTitle("Edit Media")
+        self.view_stack.setCurrentWidget(self.edit_page)
+
+        self.view_stack.update()
+        self.update()
 
     # --------------------------------
 

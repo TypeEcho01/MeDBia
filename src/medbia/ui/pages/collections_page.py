@@ -6,9 +6,7 @@ from PySide6.QtCore import Qt, QPoint
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
-    QHBoxLayout,
     QInputDialog,
-    QLabel,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -16,7 +14,6 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QVBoxLayout,
     QMenu,
-    QLineEdit,
 )
 
 from medbia.services.collection_service import (
@@ -43,6 +40,7 @@ from medbia.services.media_service import (
     update_user_media_notes,
     update_user_media_rating,
     update_media_wishlist,
+    archive_user_media,
 )
 
 from medbia.services.media_attribute_value_service import (
@@ -56,6 +54,7 @@ from medbia.services.genre_service import get_genres
 from medbia.ui.dialogs.edit_media_dialog import EditMediaDialog
 from medbia.ui.dialogs.media_details_dialog import MediaDetailsDialog
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
 from medbia.ui.widgets.checkable_list_widget import CheckableListWidget
 
 
@@ -80,63 +79,54 @@ class CollectionsPage(BasePage):
         self.user_id: int   = user_id
 
         # --------------------------------
+        # Page Header
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-
-        title: QLabel = QLabel("Collections")
-        title.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        self.add_button: QPushButton = QPushButton("Add Collection")
+        self.add_button: QPushButton = self.create_action_button(
+            "Add Collection",
+            primary = True,
+        )
         self.add_button.clicked.connect(self.open_add_collection_dialog)
 
-        self.edit_button: QPushButton = QPushButton("Edit Collection")
+        self.edit_button: QPushButton = self.create_action_button(
+            "Edit Collection",
+        )
         self.edit_button.setEnabled(False)
         self.edit_button.clicked.connect(self.open_edit_collection_dialog)
 
-        self.delete_button: QPushButton = QPushButton("Delete Collection")
+        self.delete_button: QPushButton = self.create_action_button(
+            "Delete Collection",
+        )
         self.delete_button.setEnabled(False)
         self.delete_button.clicked.connect(self.delete_selected_collection)
 
-        header_layout.addWidget(title)
-        header_layout.addStretch()
-        header_layout.addWidget(self.delete_button)
-        header_layout.addWidget(self.edit_button)
-        header_layout.addWidget(self.add_button)
-
-        self.layout.addLayout(header_layout)
+        self.add_page_header(
+            "Collections",
+            [
+                self.delete_button,
+                self.edit_button,
+                self.add_button,
+            ],
+        )
 
         # --------------------------------
+        # Collections Section
 
-        collections_label: QLabel = QLabel("My Collections")
-        collections_label.setStyleSheet("font-size: 16px; font-weight: bold;")
+        collections_header = self.create_page_header("My Collections")
+        self.layout.addWidget(collections_header)
 
-        self.layout.addWidget(collections_label)
-
-        self.collection_search: QLineEdit = QLineEdit()
-        self.collection_search.setPlaceholderText("Search collections...")
-        self.collection_search.textChanged.connect(self.apply_collection_search)
+        self.collection_search = self.create_search_input(
+            "Search collections...",
+        )
+        self.collection_search.textChanged.connect(
+            self.apply_collection_search
+        )
 
         self.layout.addWidget(self.collection_search)
 
-        self.collection_table: QTableWidget = QTableWidget()
-
-        self.collection_table.setColumnCount(2)
-        self.collection_table.setHorizontalHeaderLabels([
+        self.collection_table: QTableWidget = self.create_table([
             "Name",
             "Description",
         ])
-
-        self.collection_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.collection_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.collection_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
 
         self.collection_table.itemSelectionChanged.connect(
             self.update_selection_buttons
@@ -154,9 +144,9 @@ class CollectionsPage(BasePage):
             self.open_collection_context_menu
         )
 
-        self.collection_table.verticalHeader().setVisible(False)
-
-        collection_header: QHeaderView = self.collection_table.horizontalHeader()
+        collection_header: QHeaderView = (
+            self.collection_table.horizontalHeader()
+        )
 
         collection_header.setSectionResizeMode(
             0,
@@ -168,53 +158,63 @@ class CollectionsPage(BasePage):
             QHeaderView.ResizeMode.Stretch,
         )
 
-        self.collection_table.verticalHeader().setDefaultSectionSize(36)
+        self.collection_table.verticalHeader().setDefaultSectionSize(
+            Theme.DIMENSIONS["table_row_height"]
+        )
+
+        collection_header.setMinimumHeight(
+            Theme.DIMENSIONS["table_header_height"]
+        )
+
         self.collection_table.setSortingEnabled(True)
-        self.collection_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.collection_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
 
         self.layout.addWidget(self.collection_table)
 
         # --------------------------------
+        # Collection Media Section
 
-        media_header_layout: QHBoxLayout = QHBoxLayout()
+        media_header = self.create_page_header("Collection Media")
 
-        media_label: QLabel = QLabel("Collection Media")
-        media_label.setStyleSheet("font-size: 16px; font-weight: bold;")
-
-        self.add_media_button: QPushButton = QPushButton("Add Media")
+        self.add_media_button: QPushButton = self.create_action_button(
+            "Add Media",
+            primary = True,
+        )
         self.add_media_button.setEnabled(False)
         self.add_media_button.clicked.connect(self.open_add_media_dialog)
 
-        self.edit_media_button: QPushButton = QPushButton("Edit Details")
+        self.edit_media_button: QPushButton = self.create_action_button(
+            "Edit Details",
+        )
         self.edit_media_button.setEnabled(False)
         self.edit_media_button.clicked.connect(self.open_edit_media_dialog)
 
-        self.remove_media_button: QPushButton = QPushButton("Remove Media")
+        self.remove_media_button: QPushButton = self.create_action_button(
+            "Remove Media",
+        )
         self.remove_media_button.setEnabled(False)
         self.remove_media_button.clicked.connect(self.remove_selected_media)
 
-        media_header_layout.addWidget(media_label)
-        media_header_layout.addStretch()
-        media_header_layout.addWidget(self.remove_media_button)
-        media_header_layout.addWidget(self.edit_media_button)
-        media_header_layout.addWidget(self.add_media_button)
+        media_header_layout = media_header.layout()
 
-        self.layout.addLayout(media_header_layout)
+        if (media_header_layout is not None):
+            media_header_layout.addWidget(self.remove_media_button)
+            media_header_layout.addWidget(self.edit_media_button)
+            media_header_layout.addWidget(self.add_media_button)
 
-        self.media_search: QLineEdit = QLineEdit()
-        self.media_search.setPlaceholderText(
-            "Search items in this collection..."
+        self.layout.addWidget(media_header)
+
+        self.media_search = self.create_search_input(
+            "Search items in this collection...",
         )
         self.media_search.textChanged.connect(self.apply_media_search)
 
         self.layout.addWidget(self.media_search)
 
-        # --------------------------------
-
-        self.media_table: QTableWidget = QTableWidget()
-
-        self.media_table.setColumnCount(6)
-        self.media_table.setHorizontalHeaderLabels([
+        self.media_table: QTableWidget = self.create_table([
             "Title",
             "Type",
             "Creators",
@@ -222,18 +222,6 @@ class CollectionsPage(BasePage):
             "Status",
             "Rating",
         ])
-
-        self.media_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.media_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.media_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
 
         self.media_table.itemSelectionChanged.connect(
             self.update_media_selection_buttons
@@ -251,11 +239,11 @@ class CollectionsPage(BasePage):
             self.open_media_context_menu
         )
 
-        self.media_table.verticalHeader().setVisible(False)
+        media_header_view: QHeaderView = (
+            self.media_table.horizontalHeader()
+        )
 
-        media_header: QHeaderView = self.media_table.horizontalHeader()
-
-        media_header.setSectionResizeMode(
+        media_header_view.setSectionResizeMode(
             0,
             QHeaderView.ResizeMode.Stretch,
         )
@@ -267,16 +255,26 @@ class CollectionsPage(BasePage):
             (4, 130),
             (5, 90),
         ]:
-            media_header.setSectionResizeMode(
+            media_header_view.setSectionResizeMode(
                 column_index,
                 QHeaderView.ResizeMode.Fixed,
             )
 
             self.media_table.setColumnWidth(column_index, width)
 
-        self.media_table.verticalHeader().setDefaultSectionSize(36)
+        self.media_table.verticalHeader().setDefaultSectionSize(
+            Theme.DIMENSIONS["table_row_height"]
+        )
+
+        media_header_view.setMinimumHeight(
+            Theme.DIMENSIONS["table_header_height"]
+        )
+
         self.media_table.setSortingEnabled(True)
-        self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.media_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
 
         self.layout.addWidget(self.media_table)
 
@@ -377,7 +375,10 @@ class CollectionsPage(BasePage):
                     )
 
         self.collection_table.setSortingEnabled(True)
-        self.collection_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.collection_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
 
         self.collection_media = []
         self.display_collection_media([])
@@ -502,7 +503,10 @@ class CollectionsPage(BasePage):
                     )
 
         self.media_table.setSortingEnabled(True)
-        self.media_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+        self.media_table.sortItems(
+            0,
+            Qt.SortOrder.AscendingOrder,
+        )
 
         self.update_media_selection_buttons()
 
@@ -571,7 +575,8 @@ class CollectionsPage(BasePage):
 
         menu.addSeparator()
 
-        remove_action = menu.addAction("Remove from Collection")
+        archive_action = menu.addAction("Archive Media")
+        remove_action  = menu.addAction("Remove from Collection")
 
         selected_action = menu.exec(
             self.media_table.viewport().mapToGlobal(position)
@@ -582,6 +587,9 @@ class CollectionsPage(BasePage):
 
         elif (selected_action == details_action):
             self.open_media_details_dialog(item.row(), item.column())
+
+        elif (selected_action == archive_action):
+            self.archive_selected_media()
 
         elif (selected_action == remove_action):
             self.remove_selected_media()
@@ -712,7 +720,10 @@ class CollectionsPage(BasePage):
         row: int,
         _column: int,
     ) -> None:
-        self.show_media_details_dialog(row)
+        accepted: bool = self.show_media_details_dialog(row)
+
+        if (accepted):
+            self.open_edit_media_dialog()
 
     # --------------------------------
 
@@ -811,7 +822,8 @@ class CollectionsPage(BasePage):
         # --------------------------------
         # Load Genres and Attributes
 
-        dialog.load_genres(get_genres(self.engine))
+        available_genres = get_genres(self.engine)
+        dialog.load_genres(available_genres)
 
         selected_genre_ids: list[int] = get_media_genres(
             self.engine,
@@ -836,13 +848,32 @@ class CollectionsPage(BasePage):
         # --------------------------------
         # Details Navigation
 
-        def open_details_from_edit() -> None:
-            self.show_media_details_dialog(selected_row)
+        detail_creators = get_media_creators(
+            self.engine,
+            media_id,
+        )
 
-        dialog.notes_button.clicked.connect(open_details_from_edit)
+        selected_genres: list[str] = [
+            genre["name"]
+            for genre in available_genres
+            if (genre["genre_id"] in selected_genre_ids)
+        ]
+
+        dialog.notes_button.clicked.disconnect()
+        dialog.notes_button.clicked.connect(
+            lambda: dialog.show_details(
+                details,
+                detail_creators,
+                selected_genres,
+                existing_attribute_values,
+                rating,
+                is_wishlisted,
+                notes,
+            )
+        )
 
         # --------------------------------
-        # Open Edit Dialog
+        # Show Edit Dialog
 
         result: int = dialog.exec()
 
@@ -1207,6 +1238,62 @@ class CollectionsPage(BasePage):
             )
 
             self.load_selected_collection_media()
+
+    # --------------------------------
+
+    def archive_selected_media(self) -> None:
+        media_row: int = self.media_table.currentRow()
+
+        if (media_row < 0):
+            return
+
+        media_item: QTableWidgetItem | None = (
+            self.media_table.item(media_row, 0)
+        )
+
+        if (media_item is None):
+            return
+
+        media_id: int    = media_item.data(Qt.ItemDataRole.UserRole)
+        media_title: str = media_item.text()
+
+        confirmation: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Archive Media",
+            (
+                f'Are you sure you want to archive "{media_title}"?'
+                "\n\n"
+                "It will be removed from your Library and Collections. "
+                "You can restore it later from Archives."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+
+        if (confirmation != QMessageBox.StandardButton.Yes):
+            return
+
+        try:
+            archive_user_media(
+                self.engine,
+                self.user_id,
+                media_id,
+            )
+
+            self.collection_media = [
+                record
+                for record in self.collection_media
+                if (record["media_id"] != media_id)
+            ]
+
+            self.apply_media_search()
+
+        except Exception as error:
+            QMessageBox.critical(
+                self,
+                "Unable to Archive Media",
+                f"An error occurred while archiving media:\n\n{error}",
+            )
 
     # --------------------------------
 

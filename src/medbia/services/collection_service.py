@@ -276,10 +276,11 @@ def get_collection_media(
                     ON CO.CollectionID = CM.CollectionID
                 JOIN Media AS M
                     ON M.MediaID = CM.MediaID
-                JOIN UserMedia AS UM
-                    ON UM.MediaID = M.MediaID
-                   AND UM.UserID = :user_id
-                   AND UM.IsDeleted = 0
+               JOIN UserMedia AS UM
+                   ON UM.MediaID = M.MediaID
+                  AND UM.UserID = :user_id
+                  AND UM.IsDeleted = 0
+                  AND UM.IsArchived = 0
                 JOIN MediaTypes AS MT
                     ON MT.MediaTypeID = UM.MediaTypeID
                 LEFT JOIN MediaCreators AS MC
@@ -367,8 +368,9 @@ def add_media_to_collection(
                 SELECT MediaID
                 FROM UserMedia
                 WHERE UserID = :user_id
-                  AND MediaID = :media_id
-                  AND IsDeleted = 0
+                 AND MediaID = :media_id
+                 AND IsDeleted = 0
+                 AND IsArchived = 0
             """),
             {
                 "user_id": user_id,

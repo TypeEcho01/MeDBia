@@ -1,22 +1,19 @@
 # ui/pages/genres_page.py
 
 from sqlalchemy import Engine
+from sqlalchemy.exc import IntegrityError
 
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QHeaderView,
-    QLabel,
-    QPushButton,
-    QTableWidget,
     QTableWidgetItem,
     QInputDialog,
     QMessageBox,
     QMenu,
-    QLineEdit
 )
 
 from medbia.ui.pages.base_page import BasePage
+from medbia.ui.theme import Theme
 
 from medbia.services.genre_service import (
     GenreRecord,
@@ -26,15 +23,13 @@ from medbia.services.genre_service import (
     update_genre,
 )
 
-from sqlalchemy.exc import IntegrityError
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
 class SortableTableWidgetItem(QTableWidgetItem):
 
     def __lt__(self, other: QTableWidgetItem) -> bool:
-        self_value = self.data(Qt.ItemDataRole.UserRole + 1)
+        self_value  = self.data(Qt.ItemDataRole.UserRole + 1)
         other_value = other.data(Qt.ItemDataRole.UserRole + 1)
 
         return self_value < other_value
@@ -47,54 +42,31 @@ class GenresPage(BasePage):
 
         self.engine: Engine = engine
 
-        header_layout: QHBoxLayout = QHBoxLayout()
-
-        title: QLabel = QLabel("Genres")
-        title.setStyleSheet("font-size: 24px; font-weight: bold;")
-
-        self.add_button: QPushButton = QPushButton("Add Genre")
+        self.add_button = self.create_action_button("Add Genre", primary = True)
         self.add_button.clicked.connect(self.open_add_genre_dialog)
 
-        self.edit_button: QPushButton = QPushButton("Edit Genre")
+        self.edit_button = self.create_action_button("Edit Genre")
         self.edit_button.clicked.connect(self.open_edit_genre_dialog)
 
-        self.delete_button: QPushButton = QPushButton("Delete Genre")
+        self.delete_button = self.create_action_button("Delete Genre")
         self.delete_button.clicked.connect(self.open_delete_genre_dialog)
 
-        header_layout.addWidget(title)
+        self.add_page_header(
+            "Genres", [
+                self.delete_button,
+                self.edit_button,
+                self.add_button,
+            ]
+            )
 
-        header_layout.addStretch()
-
-        header_layout.addWidget(self.delete_button)
-        header_layout.addWidget(self.edit_button)
-        header_layout.addWidget(self.add_button)
-
-        self.layout.addLayout(header_layout)
-
-        self.genre_search: QLineEdit = QLineEdit()
-        self.genre_search.setPlaceholderText("Search genres...")
+        self.genre_search = self.create_search_input("Search genres...")
         self.genre_search.textChanged.connect(self.apply_genre_search)
         self.layout.addWidget(self.genre_search)
 
-        self.genre_table: QTableWidget = QTableWidget()
-
-        self.genre_table.setColumnCount(2)
-        self.genre_table.setHorizontalHeaderLabels([
+        self.genre_table = self.create_table([
             "Name",
             "Description",
         ])
-
-        self.genre_table.setEditTriggers(
-            QTableWidget.EditTrigger.NoEditTriggers
-        )
-
-        self.genre_table.setSelectionBehavior(
-            QTableWidget.SelectionBehavior.SelectRows
-        )
-
-        self.genre_table.setSelectionMode(
-            QTableWidget.SelectionMode.SingleSelection
-        )
 
         self.genre_table.itemSelectionChanged.connect(
             self.update_selection_buttons
@@ -103,27 +75,27 @@ class GenresPage(BasePage):
         self.edit_button.setEnabled(False)
         self.delete_button.setEnabled(False)
 
-        self.genre_table.verticalHeader().setVisible(False)
+        header = self.genre_table.horizontalHeader()
+        header.setSectionResizeMode(
+            0,
+            QHeaderView.ResizeMode.ResizeToContents,
+        )
+        header.setSectionResizeMode(
+            1,
+            QHeaderView.ResizeMode.Stretch,
+        )
+        header.setDefaultAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
 
-        header: QHeaderView = self.genre_table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
-        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-
-        self.genre_table.verticalHeader().setDefaultSectionSize(36)
         self.genre_table.setSortingEnabled(True)
         self.genre_table.sortItems(0, Qt.SortOrder.AscendingOrder)
 
         self.genre_table.setContextMenuPolicy(
             Qt.ContextMenuPolicy.CustomContextMenu
         )
-
         self.genre_table.customContextMenuRequested.connect(
             self.open_genre_context_menu
-        )
-
-        header.setMinimumHeight(36)
-        header.setDefaultAlignment(
-            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
         )
 
         self.layout.addWidget(self.genre_table)
@@ -167,10 +139,16 @@ class GenresPage(BasePage):
             ]
 
             for column_index, value in enumerate(values):
-                item: SortableTableWidgetItem = SortableTableWidgetItem(value)
+                item = SortableTableWidgetItem(value)
+
                 sort_value: str = value.casefold()
                 item.setData(Qt.ItemDataRole.UserRole + 1, sort_value)
-                self.genre_table.setItem(row_index, column_index, item)
+
+                self.genre_table.setItem(
+                    row_index,
+                    column_index,
+                    item,
+                )
 
                 if (column_index == 0):
                     item.setData(
@@ -180,6 +158,7 @@ class GenresPage(BasePage):
 
         self.genre_table.setSortingEnabled(True)
         self.genre_table.sortItems(0, Qt.SortOrder.AscendingOrder)
+
     # --------------------------------
 
     def update_selection_buttons(self) -> None:
@@ -234,7 +213,6 @@ class GenresPage(BasePage):
 
             self.load_genres()
 
-
         except IntegrityError:
             QMessageBox.warning(
                 self,
@@ -246,7 +224,7 @@ class GenresPage(BasePage):
             QMessageBox.critical(
                 self,
                 "Unable to Add Genre",
-                f"An error occurred while adding the genre:\n\n{error}",
+                f"An error occurred while adding the genre:\n{error}",
             )
 
     # --------------------------------
@@ -319,7 +297,6 @@ class GenresPage(BasePage):
 
             self.load_genres()
 
-
         except IntegrityError:
             QMessageBox.warning(
                 self,
@@ -331,7 +308,7 @@ class GenresPage(BasePage):
             QMessageBox.critical(
                 self,
                 "Unable to Update Genre",
-                f"An error occurred while updating the genre:\n\n{error}",
+                f"An error occurred while updating the genre:\n{error}",
             )
 
     # --------------------------------
@@ -381,7 +358,7 @@ class GenresPage(BasePage):
             QMessageBox.critical(
                 self,
                 "Unable to Delete Genre",
-                f"An error occurred while deleting the genre:\n\n{error}",
+                f"An error occurred while deleting the genre:\n{error}",
             )
 
     # --------------------------------
@@ -396,7 +373,7 @@ class GenresPage(BasePage):
 
         menu: QMenu = QMenu(self)
 
-        edit_action = menu.addAction("Edit Genre")
+        edit_action   = menu.addAction("Edit Genre")
         delete_action = menu.addAction("Delete Genre")
 
         selected_action = menu.exec(
@@ -408,6 +385,5 @@ class GenresPage(BasePage):
 
         elif (selected_action == delete_action):
             self.open_delete_genre_dialog()
-
 
 # ——————————————————————————————————————————————————————————————————————————————————————————————————————————————————————

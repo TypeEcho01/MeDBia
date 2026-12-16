@@ -69,6 +69,7 @@ class TestMediaTypeAssignment(unittest.TestCase):
                     MediaID INTEGER NOT NULL,
                     MediaTypeID INTEGER NOT NULL,
                     Status TEXT NOT NULL,
+                    Rating REAL,
                     DateAdded TEXT,
                     IsDeleted INTEGER NOT NULL DEFAULT 0
                 )

@@ -4,8 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "medbia"
-version = "0.1.0"
-description = "A personal media catalog application."
+version = "1.0.0"
+description = "A desktop application for cataloging, organizing, and tracking personal media collections."
+readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
     "PySide6",
@@ -13,7 +14,7 @@ dependencies = [
 ]
 
 [tool.setuptools]
-package-dir = {"" = "src"}
+package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
